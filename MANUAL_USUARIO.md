@@ -92,6 +92,15 @@ Cada tarjeta tiene el botón `＋ Relation`. Al pulsarlo se abre un modal estilo
 
 Las imágenes siempre usan el tema claro, aunque el editor esté en modo oscuro. Los nombres con espacios o acentos se conservan como etiqueta visible y se convierten en identificadores válidos para PlantUML y Mermaid.
 
+### Estimación de esfuerzo
+
+`Estimación` (barra superior, para todos los roles) calcula en vivo el tamaño, esfuerzo, plazo y costo del sistema que describe el diagrama:
+
+1. **Puntos de función (IFPUG)**. Cada clase es un archivo lógico interno. Sus datos elementales (DET) son el identificador, los atributos propios y heredados y una referencia por cada relación que no sea herencia. Sus registros (RET) son 1 más las subclases directas y las partes de composición. Cada clase suma las cinco operaciones que genera Spring (crear, actualizar, eliminar, listar, obtener). Cada método UML suma una entrada si devuelve `void` o una salida si devuelve un valor, y cada endpoint aprobado en el chat se suma según su tipo; los pendientes no se cuentan. La complejidad y los pesos siguen las tablas IFPUG.
+2. **COCOMO II.2000**. El tamaño en líneas de Java es puntos × 53 (ajustable). Con los cinco factores de escala y los multiplicadores de esfuerzo (confiabilidad, complejidad, capacidad de analistas y programadores, herramientas y plazo) se obtienen el esfuerzo en persona-mes, la duración en meses, el equipo promedio, las horas y el costo según la tarifa por hora.
+
+El panel muestra el desglose por tipo, cada archivo lógico y cada transacción con su complejidad, y las reglas de conteo usadas. Los supuestos se guardan solo en este navegador para cada diagrama y no modifican el diagrama compartido. Si el tamaño es menor a 2 KSLOC se muestra un aviso, porque COCOMO II está calibrado con proyectos más grandes. `Descargar informe (.md)` genera un informe en Markdown con el resumen, las tablas, los supuestos y las reglas, listo para anexar a la documentación.
+
 ### SQL Editor
 
 El `SQL Editor` es un panel lateral derecho deslizante sobre el lienzo. Al pulsar el botón `SQL Editor` de la pizarra se abre directamente en tamaño parcial, ocupa aproximadamente el 55% de la ventana, deja visible parte del UML y usa scroll interno para documentos DDL extensos. Mientras está abierto, el mismo botón cambia a `Ocultar SQL` y oculta el panel sin dejar una pestaña lateral colapsada. `⌃ Expandir` lo amplía y `⌄ Reducir` vuelve al tamaño parcial; al volver a abrirlo se inicia nuevamente en parcial. `#/board/<id>/sql` abre directamente el mismo panel en tamaño parcial.

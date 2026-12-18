@@ -61,6 +61,11 @@ const files = [
   "features/export/diagram-svg.js",
   "features/export/download.js",
   "features/export/useDiagramExport.js",
+  "features/estimation/function-points.js",
+  "features/estimation/cocomo.js",
+  "features/estimation/estimation-report.js",
+  "features/estimation/useEstimationSettings.js",
+  "features/estimation/EstimationPanel.jsx",
 ];
 for (const file of files) assert.ok(existsSync(new URL(file, root)), `${file} is missing`);
 

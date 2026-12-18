@@ -1546,3 +1546,27 @@ select:focus {
 .board-test-chip + .board-endpoint-status { margin-left: 8px; }
 .method-flow-run-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 6px; font-weight: 600; }
 .method-flow-svg .flow-mark { font-size: 15px; font-weight: 700; } .method-flow-svg .flow-mark.passed { fill: #2e7d57; } .method-flow-svg .flow-mark.failed { fill: #d9534f; }
+
+/* Effort estimation (function points + COCOMO II). Above the sticky sidebar (z-index 12): this panel is wider than the other modals. */
+.estimation-backdrop { z-index: 13; }
+.estimation-modal { width: min(920px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; margin: 0; padding: 26px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 12px 40px var(--shadow); }
+.estimation-modal h3 { margin: 22px 0 8px; font-size: 1rem; }
+.estimation-modal h4 { margin: 16px 0 8px; font-size: 0.9rem; color: var(--text-secondary); }
+.estimation-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0 8px; }
+.estimation-kpi { display: grid; gap: 4px; padding: 12px 14px; background: var(--panel-raised); border: 1px solid var(--line); border-radius: 6px; }
+.estimation-kpi small { color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.72rem; }
+.estimation-kpi strong { font-size: 1.15rem; color: var(--accent); font-variant-numeric: tabular-nums; }
+.estimation-kpi span { color: var(--text-muted); font-size: 0.8rem; }
+.estimation-warning { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.estimation-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.estimation-table th, .estimation-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.estimation-table th { color: var(--text-muted); font-weight: 600; }
+.estimation-table td:not(:first-child):not(:nth-child(2)), .estimation-table th:not(:first-child):not(:nth-child(2)) { font-variant-numeric: tabular-nums; }
+.estimation-total td { font-weight: 700; color: var(--accent); }
+.estimation-details { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.estimation-details summary { cursor: pointer; font-weight: 600; }
+.estimation-details ul { margin: 10px 0 0; padding-left: 18px; color: var(--text-secondary); }
+.estimation-details li { margin-bottom: 6px; }
+.estimation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.estimation-field { display: grid; gap: 4px; font-size: 0.82rem; color: var(--text-secondary); }
+.estimation-field input, .estimation-field select { width: 100%; }
