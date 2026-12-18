@@ -800,6 +800,147 @@ async def mongo_delete_endpoint(endpoint_id: uuid.UUID, store: MongoStore = Depe
     return {"ok": True}
 
 
+# --- Requirements (A3): user stories / requirements linked to classes and AI endpoints, for the traceability matrix ---
+REQUIREMENT_KINDS = {"funcional": "RF", "no_funcional": "RNF"}
+REQUIREMENT_PRIORITIES = ("alta", "media", "baja")
+REQUIREMENT_STATUSES = ("borrador", "aprobado", "implementado")
+
+
+class RequirementBody(BaseModel):
+    kind: str = "funcional"
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=2000)
+    acceptance: str = Field(default="", max_length=2000)
+    priority: str = "media"
+    status: str = "borrador"
+    class_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+    endpoint_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+
+    @field_validator("title")
+    @classmethod
+    def not_blank(cls, value):
+        if value is None: return value
+        if not value.strip(): raise ValueError("El título no puede estar vacío")
+        return value.strip()
+
+    @field_validator("kind")
+    @classmethod
+    def known_kind(cls, value):
+        if value is not None and value not in REQUIREMENT_KINDS: raise ValueError("Tipo no válido: use funcional o no_funcional")
+        return value
+
+    @field_validator("priority")
+    @classmethod
+    def known_priority(cls, value):
+        if value is not None and value not in REQUIREMENT_PRIORITIES: raise ValueError("Prioridad no válida: use alta, media o baja")
+        return value
+
+    @field_validator("status")
+    @classmethod
+    def known_status(cls, value):
+        if value is not None and value not in REQUIREMENT_STATUSES: raise ValueError("Estado no válido: use borrador, aprobado o implementado")
+        return value
+
+
+class RequirementPatch(RequirementBody):
+    """Partial update: only the fields sent change (the validators above skip None)."""
+    kind: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    acceptance: str | None = Field(default=None, max_length=2000)
+    priority: str | None = None
+    status: str | None = None
+    class_ids: list[uuid.UUID] | None = Field(default=None, max_length=200)
+    endpoint_ids: list[uuid.UUID] | None = Field(default=None, max_length=200)
+
+
+
+def _requirement_links(store, diagram, class_ids, endpoint_ids):
+    """Links must point at this diagram's classes and endpoints; duplicates are dropped, order is kept."""
+    classes = {item["id"] for item in diagram.get("classes", [])}
+    endpoints = {spec["id"] for spec in store.endpoint_specs.find({"diagram_id": diagram["id"]}, {"_id": False})}
+    class_ids, endpoint_ids = list(dict.fromkeys(str(value) for value in class_ids)), list(dict.fromkeys(str(value) for value in endpoint_ids))
+    if any(value not in classes for value in class_ids): raise HTTPException(422, "Una de las clases enlazadas no existe en este diagrama")
+    if any(value not in endpoints for value in endpoint_ids): raise HTTPException(422, "Uno de los endpoints enlazados no existe en este diagrama")
+    return class_ids, endpoint_ids
+
+
+def _requirement_json(store, requirement, diagram=None, endpoint_ids=None):
+    """Links to classes or endpoints deleted later are left out, so the matrix never shows elements that no longer exist."""
+    diagram = diagram or store.diagram_by_id(requirement["diagram_id"]) or {}
+    classes = {item["id"] for item in diagram.get("classes", [])}
+    if endpoint_ids is None: endpoint_ids = {spec["id"] for spec in store.endpoint_specs.find({"diagram_id": requirement["diagram_id"]}, {"_id": False})}
+    author = store.user_by_id(requirement["created_by"]) if requirement.get("created_by") is not None else None
+    return {"id": requirement["id"], "diagram_id": requirement["diagram_id"], "code": requirement["code"], "kind": requirement["kind"],
+            "title": requirement["title"], "description": requirement.get("description", ""), "acceptance": requirement.get("acceptance", ""),
+            "priority": requirement["priority"], "status": requirement["status"],
+            "class_ids": [value for value in requirement.get("class_ids", []) if value in classes],
+            "endpoint_ids": [value for value in requirement.get("endpoint_ids", []) if value in endpoint_ids],
+            "created_by": author["name"] if author else None, "created_at": iso_utc(requirement["created_at"]),
+            "updated_at": iso_utc(requirement["updated_at"]) if requirement.get("updated_at") else None}
+
+
+def _editable_requirement(store, user, requirement_id):
+    requirement = store.requirements.find_one({"id": _id(requirement_id)})
+    if not requirement: raise HTTPException(404, "Requisito no encontrado")
+    return requirement, can_edit(store, user, requirement["diagram_id"])
+
+
+def _next_requirement_code(store, diagram_id, kind):
+    """RF-01, RF-02... per diagram and kind, from an atomic counter: two editors never get the same code and a deleted code is never reused."""
+    number = store.allocate_id(f"requirements:{diagram_id}:{kind}")
+    return number, f"{REQUIREMENT_KINDS[kind]}-{number:02d}"
+
+
+@router.get("/diagrams/{diagram_id}/requirements")
+def mongo_list_requirements(diagram_id: uuid.UUID, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    diagram, _ = _find_diagram(store, user, diagram_id)
+    endpoint_ids = {spec["id"] for spec in store.endpoint_specs.find({"diagram_id": diagram["id"]}, {"_id": False})}
+    items = store.requirements.find({"diagram_id": diagram["id"]}, {"_id": False}).sort([("kind", 1), ("number", 1)])
+    return [_requirement_json(store, item, diagram, endpoint_ids) for item in items]
+
+
+@router.post("/diagrams/{diagram_id}/requirements", status_code=201)
+async def mongo_create_requirement(diagram_id: uuid.UUID, body: RequirementBody, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    diagram = _editable(store, user, diagram_id)
+    class_ids, endpoint_ids = _requirement_links(store, diagram, body.class_ids, body.endpoint_ids)
+    number, code = _next_requirement_code(store, diagram["id"], body.kind); now = utc_now()
+    document = {"id": stable_uuid(), "diagram_id": diagram["id"], "code": code, "number": number, "kind": body.kind, "title": body.title,
+                "description": body.description, "acceptance": body.acceptance, "priority": body.priority, "status": body.status,
+                "class_ids": class_ids, "endpoint_ids": endpoint_ids, "created_by": user["id"], "created_at": now, "updated_at": now}
+    store.requirements.insert_one(document)
+    store.record_activity(diagram["id"], user, "requirement.created", "requirement", document["id"], f"{user['name']} agregó el requisito {code}: {body.title}")
+    await _event(diagram["id"], "requirements.changed", requirement_id=document["id"], change="created")
+    return _requirement_json(store, document, diagram)
+
+
+@router.patch("/requirements/{requirement_id}")
+async def mongo_update_requirement(requirement_id: uuid.UUID, body: RequirementPatch, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    requirement, diagram = _editable_requirement(store, user, requirement_id)
+    changes = {key: value for key, value in body.model_dump(exclude_unset=True).items() if value is not None and key not in ("class_ids", "endpoint_ids")}
+    if "kind" in changes and changes["kind"] != requirement["kind"]:
+        changes["number"], changes["code"] = _next_requirement_code(store, diagram["id"], changes["kind"])
+    if body.class_ids is not None or body.endpoint_ids is not None:
+        class_ids, endpoint_ids = _requirement_links(store, diagram, body.class_ids if body.class_ids is not None else requirement.get("class_ids", []),
+                                                     body.endpoint_ids if body.endpoint_ids is not None else requirement.get("endpoint_ids", []))
+        changes.update(class_ids=class_ids, endpoint_ids=endpoint_ids)
+    changes["updated_at"] = utc_now()
+    store.requirements.update_one({"id": requirement["id"]}, {"$set": changes})
+    updated = store.requirements.find_one({"id": requirement["id"]})
+    store.record_activity(diagram["id"], user, "requirement.updated", "requirement", requirement["id"], f"{user['name']} actualizó el requisito {updated['code']}: {updated['title']}")
+    await _event(diagram["id"], "requirements.changed", requirement_id=requirement["id"], change="updated")
+    return _requirement_json(store, updated, diagram)
+
+
+@router.delete("/requirements/{requirement_id}")
+async def mongo_delete_requirement(requirement_id: uuid.UUID, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    requirement, diagram = _editable_requirement(store, user, requirement_id)
+    store.requirements.delete_one({"id": requirement["id"]})
+    store.record_activity(diagram["id"], user, "requirement.deleted", "requirement", requirement["id"], f"{user['name']} eliminó el requisito {requirement['code']}: {requirement['title']}")
+    await _event(diagram["id"], "requirements.changed", requirement_id=requirement["id"], change="deleted")
+    return {"ok": True}
+
+
 def _endpoint_flow(store, user, endpoint_id):
     """Life cycle of one endpoint (any member can read it): HTTP → controller → service → repository → database, branches, dependencies and suggested tests."""
     spec = store.endpoint_specs.find_one({"id": _id(endpoint_id)})

@@ -34,7 +34,7 @@ export function useCanvasCollaboration({ id, currentUser, canvasRef, zoomRef, pa
     wsRef.current = ws;
     ws.onmessage = (message) => {
       let event; try { event = JSON.parse(message.data); } catch { return; }
-      if (/^(chat|ai)\./.test(event.event)) { clientListeners.current.forEach((listener) => listener(event)); return; }
+      if (/^(chat|ai)\./.test(event.event) || String(event.event).startsWith("requirements.")) { clientListeners.current.forEach((listener) => listener(event)); return; }
       if (String(event.user_id) === String(currentUser.id)) return;
       if (event.event === "cursor.move") {
         const sequence = Number(event.seq) || 0, key = `cursor:${event.user_id}`;
