@@ -79,6 +79,19 @@ Cada tarjeta tiene el botón `＋ Relation`. Al pulsarlo se abre un modal estilo
 
 `Exportar ZIP` descarga un archivo autenticado con el diagrama original y un proyecto Maven Spring Boot completo: entidades JPA, repositorios, servicios, controladores CRUD, DTOs, configuración PostgreSQL, Dockerfile, Docker Compose y README. El servidor verifica que el diagrama pertenezca al usuario antes de exportar.
 
+### Ordenar y exportar el diagrama
+
+`Ordenar` (barra superior; propietario y editores) reubica todas las clases por niveles: la clase padre queda arriba de sus hijas, el todo de una composición o agregación arriba de sus partes y el origen de una asociación arriba de su destino. La clase de asociación queda debajo de los dos extremos de su relación, los grupos de clases conectadas se ubican uno al lado del otro y las clases sin relaciones se agrupan al final. El resultado es determinista y se guarda como un movimiento normal, así que todos los colaboradores lo ven al instante. Al terminar aparece un aviso con `Deshacer`, que devuelve cada clase a su posición anterior. Los lectores no ven el botón.
+
+`Exportar` abre un menú con cuatro formatos, generados en el navegador sin enviar nada al servidor:
+
+- `Imagen PNG`: imagen de alta resolución (2×) con fondo blanco, lista para documentos y diapositivas.
+- `Imagen SVG`: imagen vectorial que no pierde calidad al ampliarla; se abre en navegadores, Word, Inkscape o draw.io.
+- `PlantUML (.puml)`: texto del diagrama con clases, atributos, métodos, tipos de relación, multiplicidades, etiquetas y clases de asociación `(A, B) .. C`.
+- `Mermaid (.mmd)`: texto que GitHub, GitLab, Notion y Obsidian dibujan dentro de un bloque ` ```mermaid `. Como Mermaid no tiene notación de clase de asociación, se agrega una nota que la identifica.
+
+Las imágenes siempre usan el tema claro, aunque el editor esté en modo oscuro. Los nombres con espacios o acentos se conservan como etiqueta visible y se convierten en identificadores válidos para PlantUML y Mermaid.
+
 ### SQL Editor
 
 El `SQL Editor` es un panel lateral derecho deslizante sobre el lienzo. Al pulsar el botón `SQL Editor` de la pizarra se abre directamente en tamaño parcial, ocupa aproximadamente el 55% de la ventana, deja visible parte del UML y usa scroll interno para documentos DDL extensos. Mientras está abierto, el mismo botón cambia a `Ocultar SQL` y oculta el panel sin dejar una pestaña lateral colapsada. `⌃ Expandir` lo amplía y `⌄ Reducir` vuelve al tamaño parcial; al volver a abrirlo se inicia nuevamente en parcial. `#/board/<id>/sql` abre directamente el mismo panel en tamaño parcial.
