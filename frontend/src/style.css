@@ -1570,3 +1570,38 @@ select:focus {
 .estimation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .estimation-field { display: grid; gap: 4px; font-size: 0.82rem; color: var(--text-secondary); }
 .estimation-field input, .estimation-field select { width: 100%; }
+
+/* Requirements and traceability matrix (A3). Reuses the estimation modal layout. */
+.requirements-modal { width: min(1040px, 100%); }
+.requirements-tabs { display: flex; gap: 6px; margin: 18px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.requirements-new { margin-bottom: 12px; }
+.requirements-table td { vertical-align: top; }
+.requirements-acceptance { display: block; margin-top: 2px; font-size: 0.78rem; }
+.requirements-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; white-space: nowrap; border: 1px solid var(--line); color: var(--text-secondary); }
+.requirements-chip.verificado { color: var(--success, #2e9d5b); border-color: color-mix(in srgb, var(--success, #2e9d5b) 50%, var(--line)); }
+.requirements-chip.falla, .requirements-chip.sin_diseno { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
+.requirements-chip.sin_pruebas { color: var(--accent); }
+.requirements-matrix-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+.requirements-matrix { border-collapse: collapse; font-size: 0.84rem; min-width: 100%; }
+.requirements-matrix th, .requirements-matrix td { padding: 6px 8px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); text-align: center; white-space: nowrap; }
+.requirements-matrix thead th { color: var(--text-muted); font-weight: 600; vertical-align: bottom; }
+.requirements-matrix thead th span { display: inline-block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.requirements-matrix tbody th { text-align: left; position: sticky; left: 0; background: var(--panel); }
+.requirements-matrix td.linked { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.requirements-matrix td button { width: 100%; min-width: 28px; min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 1rem; cursor: pointer; }
+.requirements-matrix td button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.requirements-matrix-foot td.uncovered { color: var(--danger); font-weight: 700; }
+.requirements-alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.requirements-alerts li { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; font-size: 0.86rem; }
+.requirements-alerts li.error { border-left-color: var(--danger); }
+.requirements-alerts li.warning { border-left-color: #d49a1f; }
+.requirements-alerts li.info { border-left-color: var(--accent); }
+.requirements-alerts li > span:last-child { color: var(--text-secondary); }
+.requirements-severity { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.requirements-form { display: grid; gap: 12px; }
+.requirements-form textarea { width: 100%; resize: vertical; font: inherit; }
+.requirements-links { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; max-height: 180px; overflow-y: auto; }
+.requirements-links legend { padding: 0 4px; font-size: 0.82rem; color: var(--text-secondary); }
+.requirements-links label { display: flex; gap: 6px; align-items: center; font-size: 0.85rem; }
+.requirements-actions { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
+.requirements-actions > span { flex: 1; }

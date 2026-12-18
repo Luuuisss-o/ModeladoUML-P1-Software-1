@@ -66,6 +66,9 @@ const files = [
   "features/estimation/estimation-report.js",
   "features/estimation/useEstimationSettings.js",
   "features/estimation/EstimationPanel.jsx",
+  "features/requirements/traceability.js",
+  "features/requirements/useRequirements.js",
+  "features/requirements/RequirementsPanel.jsx",
 ];
 for (const file of files) assert.ok(existsSync(new URL(file, root)), `${file} is missing`);
 

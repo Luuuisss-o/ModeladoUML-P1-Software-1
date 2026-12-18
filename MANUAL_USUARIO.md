@@ -101,6 +101,18 @@ Las imágenes siempre usan el tema claro, aunque el editor esté en modo oscuro.
 
 El panel muestra el desglose por tipo, cada archivo lógico y cada transacción con su complejidad, y las reglas de conteo usadas. Los supuestos se guardan solo en este navegador para cada diagrama y no modifican el diagrama compartido. Si el tamaño es menor a 2 KSLOC se muestra un aviso, porque COCOMO II está calibrado con proyectos más grandes. `Descargar informe (.md)` genera un informe en Markdown con el resumen, las tablas, los supuestos y las reglas, listo para anexar a la documentación.
 
+### Requisitos y trazabilidad
+
+`Requisitos` (barra superior) registra las historias de usuario y requisitos del sistema y los vincula con el diseño:
+
+- **Requisitos**: cada uno recibe un código que no se reutiliza (`RF-01`, `RF-02`… funcionales; `RNF-01`… no funcionales), con título, descripción, criterios de aceptación, prioridad (alta, media, baja) y estado (borrador, aprobado, implementado). Se enlaza a las clases que lo implementan y a los endpoints diseñados por la IA.
+- **Matriz**: cruza requisitos y clases. Un editor enlaza o desenlaza una clase con un clic en la celda; la fila inferior marca con `!` las clases que ningún requisito justifica. También muestra los endpoints, las pruebas y la cobertura de cada requisito.
+- **Cobertura**: *Verificado* si las pruebas de sus endpoints pasaron en la última ejecución (chat Test → Probar), *Prueba fallida* si alguna falló, *Sin pruebas* si tiene diseño pero no hay resultados y *Sin diseño* si no está enlazado a nada. Un requisito no funcional puede no tener clases.
+- **Alertas**: requisitos sin diseño (crítica si ya está marcado como implementado), pruebas fallidas, endpoints pendientes de aprobación, clases sin requisito y endpoints aprobados que ningún requisito pide.
+- **Exportar**: `Descargar matriz (.csv)` (separada por `;`, se abre directo en Excel) y `Descargar informe (.md)` con resumen, matriz, detalle y alertas.
+
+Los cambios se comparten en tiempo real y quedan en la actividad del diagrama. Los lectores ven todo, pero solo propietario y editores pueden modificar requisitos. Si se elimina una clase o un endpoint, su enlace desaparece de la matriz.
+
 ### SQL Editor
 
 El `SQL Editor` es un panel lateral derecho deslizante sobre el lienzo. Al pulsar el botón `SQL Editor` de la pizarra se abre directamente en tamaño parcial, ocupa aproximadamente el 55% de la ventana, deja visible parte del UML y usa scroll interno para documentos DDL extensos. Mientras está abierto, el mismo botón cambia a `Ocultar SQL` y oculta el panel sin dejar una pestaña lateral colapsada. `⌃ Expandir` lo amplía y `⌄ Reducir` vuelve al tamaño parcial; al volver a abrirlo se inicia nuevamente en parcial. `#/board/<id>/sql` abre directamente el mismo panel en tamaño parcial.
