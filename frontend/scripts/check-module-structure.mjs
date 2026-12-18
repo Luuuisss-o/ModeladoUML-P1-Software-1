@@ -54,6 +54,13 @@ const files = [
   "features/canvas/useCanvasCollaboration.js",
   "features/canvas/useCanvasGestures.js",
   "lib/diagram-normalizers.js",
+  "features/layout/auto-layout.js",
+  "features/layout/useAutoLayout.js",
+  "features/layout/LayoutNotice.jsx",
+  "features/export/diagram-text.js",
+  "features/export/diagram-svg.js",
+  "features/export/download.js",
+  "features/export/useDiagramExport.js",
 ];
 for (const file of files) assert.ok(existsSync(new URL(file, root)), `${file} is missing`);
 

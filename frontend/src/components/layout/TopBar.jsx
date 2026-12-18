@@ -1,16 +1,22 @@
 import { useRef } from "react";
 import { ChatLauncher } from "../../features/chat/ChatLauncher.jsx";
 
-export function TopBar({ title, onBack, onExport, onExportXmi, onImportXmi, onAddClass, onMembers, onSql, sqlOpen = false, theme, onThemeToggle, onDeploy, chat = null }) {
+export function TopBar({ title, onBack, onExport, onExportXmi, onImportXmi, onAddClass, onMembers, onSql, sqlOpen = false, theme, onThemeToggle, onDeploy, chat = null, onAutoLayout = null, layoutBusy = false, diagramExport = null }) {
   const nextTheme = theme === "dark" ? "claro" : "oscuro";
   const menuRef = useRef(null);
+  const exportMenuRef = useRef(null);
   const closeMenu = () => { if (menuRef.current) menuRef.current.open = false; };
+  const closeExportMenu = () => { if (exportMenuRef.current) exportMenuRef.current.open = false; };
   return <header>
     {onBack && <button className="ghost context-back" onClick={onBack}>← Volver</button>}
     <span className="topbar-title">{title || ""}</span>
     {onSql && <button className="ghost sql-button" onClick={onSql} aria-pressed={sqlOpen}>{sqlOpen ? "Ocultar SQL" : "SQL Editor"}</button>}
     {onMembers && <button className="ghost" onClick={onMembers}>Miembros</button>}
     {onAddClass && <button onClick={onAddClass}>＋ Clase</button>}
+    {onAutoLayout && <button className="ghost" onClick={onAutoLayout} disabled={layoutBusy} title="Reubicar las clases automáticamente por niveles">{layoutBusy ? "Ordenando..." : "Ordenar"}</button>}
+    {diagramExport && <details className="xmi-menu export-menu" ref={exportMenuRef}><summary className="ghost" aria-label="Abrir menú Exportar diagrama">{diagramExport.busy ? "Exportando..." : "Exportar"}</summary><div className="xmi-menu-items" role="menu">
+      {diagramExport.formats.map((format) => <button key={format.id} className="ghost" role="menuitem" disabled={diagramExport.busy} onClick={() => { closeExportMenu(); diagramExport.onSelect(format.id); }}>{format.label}</button>)}
+    </div></details>}
     {onExport && <button className="ghost" onClick={onExport}>Exportar ZIP</button>}
     {(onExportXmi || onImportXmi) && <details className="xmi-menu" ref={menuRef}><summary className="ghost" aria-label="Abrir menú XMI">XMI</summary><div className="xmi-menu-items" role="menu">
       {onExportXmi && <button className="ghost" role="menuitem" onClick={() => { closeMenu(); onExportXmi(); }}>Exportar XMI</button>}
