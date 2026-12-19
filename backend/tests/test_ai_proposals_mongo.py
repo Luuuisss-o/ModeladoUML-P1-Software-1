@@ -30,7 +30,7 @@ def env(monkeypatch):
     async def publish(diagram_id, event): events.append(event)
 
     monkeypatch.setattr(collaboration, "publish", publish)
-    monkeypatch.setattr(brain, "get_llm", lambda: llm)
+    monkeypatch.setattr(brain, "get_llm", lambda *_provider: llm)
     return SimpleNamespace(store=store, diagram=diagram, events=events, llm=llm)
 
 

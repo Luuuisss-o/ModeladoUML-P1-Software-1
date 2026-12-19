@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiSettings } from "./AiSettings.jsx";
+import { modelTag } from "./ai-provider.js";
 import { EndpointList } from "./EndpointList.jsx";
 import { ProposalList } from "./ProposalList.jsx";
 import { TestPanel } from "./TestPanel.jsx";
@@ -68,7 +69,7 @@ export function ChatPanel({ diagramId, channel, onChannel, unreadByChannel = {},
         {messages.map((message) => {
           const own = isOwnMessage(message, currentUserId), quote = replyPreview(message, messages);
           return <li key={message.id} className={`board-chat-message${own ? " own" : ""}${message.author_kind === "ai" ? " ai" : ""}`}>
-            <div className="board-chat-meta"><b>{own ? "Usted" : authorLabel(message)}{message.author_kind === "ai" && <span className="board-chat-ai-tag">asistente</span>}</b><time dateTime={message.created_at}>{formatChatTime(message.created_at)}</time></div>
+            <div className="board-chat-meta"><b>{own ? "Usted" : authorLabel(message)}{message.author_kind === "ai" && <span className="board-chat-ai-tag">asistente</span>}{modelTag(message) && <span className="board-chat-ai-model" title="Modelo que escribió esta respuesta">{modelTag(message)}</span>}</b><time dateTime={message.created_at}>{formatChatTime(message.created_at)}</time></div>
             {quote && <blockquote className="board-chat-quote"><b>{quote.author}</b> {quote.text}</blockquote>}
             {message.image && diagramId && <ChatImage diagramId={diagramId} image={message.image} />}
             {message.author_kind === "ai" ? <AiMessageBody content={message.content} /> : <p>{message.content}</p>}

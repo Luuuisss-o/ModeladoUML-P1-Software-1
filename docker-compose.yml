@@ -52,6 +52,9 @@ services:
       DEPLOY_GATEWAY_CONTAINER: ${COMPOSE_PROJECT_NAME:-primer-parcial-sw1}-deploy-gateway
       DEPLOY_CREDENTIAL_SECRET: ${DEPLOY_CREDENTIAL_SECRET:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Local AI (Ollama). Point OLLAMA_URL at a server of the team (e.g. a cloud VM) to run the model there instead of in this stack.
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase-adminsdk.json
     depends_on:
       mongodb: { condition: service_healthy }
@@ -71,6 +74,29 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
+  ollama:
+    # The team's own model server: the local AI runs here (CPU is enough for a 3B model; a GPU only makes it faster).
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m  # keep the model in memory between questions so the chat does not reload it each time
+    volumes:
+      - ollama_models:/root/.ollama
+    ports: ["127.0.0.1:${OLLAMA_PORT:-11434}:11434"]  # only this computer: the backend reaches it through the compose network
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  ollama-pull:
+    # One-shot: downloads OLLAMA_MODEL into the ollama volume the first time (later runs find it and finish at once).
+    image: ollama/ollama:latest
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen2.5:3b}"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama: { condition: service_healthy }
+    restart: "no"
   frontend:
     image: node:22-alpine
     working_dir: /app
@@ -141,6 +167,8 @@ volumes:
     name: ${COMPOSE_PROJECT_NAME:-primer-parcial-sw1}_deploy_gateway_config
   whisper_models:
     name: ${COMPOSE_PROJECT_NAME:-primer-parcial-sw1}_whisper_models
+  ollama_models:
+    name: ${COMPOSE_PROJECT_NAME:-primer-parcial-sw1}_ollama_models
   certbot_data:
     name: ${COMPOSE_PROJECT_NAME:-primer-parcial-sw1}_certbot_data
   certbot_www:

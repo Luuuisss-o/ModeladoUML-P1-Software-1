@@ -13,10 +13,10 @@ paths:
 # Deployment, data and secrets
 
 ## Compose services
-`mongodb` (mongo:7, private port, healthchecked), `redis`, `backend` (MongoDB runtime; mounts `/var/run/docker.sock`, `deploy_build`, `deploy_gateway_config`, `whisper_models`), `frontend` (node:22 dev server, bind-mounts `./frontend`), `frontend-production` (profile `production`), `deploy-gateway` (nginx 1.27, picks a template from `infra/nginx/templates/` by `APP_ENV`), `certbot` (profile `production`). Network `uml-generated` joins the gateway and generated apps.
+`mongodb` (mongo:7, private port, healthchecked), `redis`, `backend` (MongoDB runtime; mounts `/var/run/docker.sock`, `deploy_build`, `deploy_gateway_config`, `whisper_models`), `frontend` (node:22 dev server, bind-mounts `./frontend`), `frontend-production` (profile `production`), `ollama` (local AI model server, port 11434 bound to 127.0.0.1) and `ollama-pull` (one-shot model download), `deploy-gateway` (nginx 1.27, picks a template from `infra/nginx/templates/` by `APP_ENV`), `certbot` (profile `production`). Network `uml-generated` joins the gateway and generated apps.
 
 ## Volumes (never delete without explicit user approval)
-`mongodb_data` (platform MongoDB), `frontend_node_modules`, `deploy_build`, `deploy_gateway_config`, `whisper_models` (downloaded ASR models), `certbot_data` (TLS certificates), `certbot_www`. Names are prefixed by `COMPOSE_PROJECT_NAME` (default `primer-parcial-sw1`). The old `primer-parcial-sw1_postgres_data` test volume is orphaned and preserved; generated applications own separate per-deployment PostgreSQL volumes.
+`mongodb_data` (platform MongoDB), `frontend_node_modules`, `deploy_build`, `deploy_gateway_config`, `whisper_models` (downloaded ASR models), `ollama_models` (local AI models pulled by `ollama-pull`), `certbot_data` (TLS certificates), `certbot_www`. Names are prefixed by `COMPOSE_PROJECT_NAME` (default `primer-parcial-sw1`). The old `primer-parcial-sw1_postgres_data` test volume is orphaned and preserved; generated applications own separate per-deployment PostgreSQL volumes.
 
 ## Do not
 - Run `docker compose down -v`, `docker volume rm/prune`, `docker system prune`, or delete/recreate `mongodb_data`, the orphaned `primer-parcial-sw1_postgres_data`, or `certbot_data`.
@@ -37,7 +37,7 @@ Backend image is `python:3.12-slim` with `docker-cli`; Frontend dev/build is `no
 
 ## Env variables (names only; template is `.env.example`)
 - Required by compose: `JWT_SECRET`. Mongo connection/database values are `MONGODB_URL` and `MONGODB_DATABASE`; Compose supplies the internal service URL and a safe database default. `.env.example` ships placeholders only; real values go in the git-ignored `.env`.
-- General: `COMPOSE_PROJECT_NAME` (prefixes containers, volumes, network; changing it orphans existing volumes), `CORS_ORIGINS`, `SEED_DEMO`, `GEMINI_API_KEY` (optional, empty by default), `DEPLOY_CREDENTIAL_SECRET` (optional, falls back to `JWT_SECRET`).
+- General: `COMPOSE_PROJECT_NAME` (prefixes containers, volumes, network; changing it orphans existing volumes), `CORS_ORIGINS`, `SEED_DEMO`, `GEMINI_API_KEY` (optional, empty by default), `OLLAMA_URL` / `OLLAMA_MODEL` / `OLLAMA_PORT` (local AI), `DEPLOY_CREDENTIAL_SECRET` (optional, falls back to `JWT_SECRET`).
 - Ports: `FRONTEND_PORT` (8080), `PRODUCTION_FRONTEND_PORT` (8081), `BACKEND_PORT` (8000), `DEPLOY_GATEWAY_PORT` (80), `DEPLOY_GATEWAY_HTTPS_PORT` (443).
 - Mode/domains: `APP_ENV` (`local`; `prod|production|vm` switch the gateway to TLS templates), `FRONTEND_DOMAIN`, `API_DOMAIN`, `CERTBOT_CERT_NAME`, `DEPLOY_PUBLIC_SCHEME`, `DEPLOY_PUBLIC_DOMAIN`. `CERTBOT_EMAIL` is used only by the manual certbot command in `docs/deployment.md`, not by compose. The VM block in `.env.example` is commented out; enable it together with `APP_ENV=prod`. See `docs/deployment.md`.
 - Keep real credentials and personal contact information out of `.env.example`; use placeholders only.

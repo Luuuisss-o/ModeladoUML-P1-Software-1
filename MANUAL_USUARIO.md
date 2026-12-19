@@ -131,6 +131,19 @@ El ZIP generado incluye `src/main/resources/schema.sql`, producido por la misma 
 
 El backend generado se ejecuta desde la carpeta `generated-spring-backend` del ZIP con `docker compose up --build`. Sin Docker, iniciá PostgreSQL con la base `uml_db`, usuario `postgres` y contraseña `postgres`, y ejecutá `mvn spring-boot:run`. La API queda disponible en `http://localhost:8080`.
 
+### IA del equipo: Gemini o IA local
+
+La IA del chat (canales Diseño, Desarrollo y Test) puede responder con dos modelos. El propietario elige cuál en **Chat → Ajustes de la IA → Modelo que responde**; el cambio llega a todos en tiempo real y queda en la actividad del diagrama:
+
+- **Gemini (nube)**: modelo de Google. Necesita `GEMINI_API_KEY` en el `.env` del servidor.
+- **IA local (Ollama)**: un modelo propio (por defecto `qwen2.5:3b`) servido por Ollama en un servidor del equipo. El diagrama y el chat no salen de ese servidor: no se usa ninguna API pública de IA.
+
+Las dos IA trabajan igual: ven el mismo diagrama, el chat reciente y la actividad; todos los miembros leen las preguntas y respuestas; los cambios quedan como propuesta hasta que alguien del equipo los acepte. Cada respuesta muestra qué modelo la escribió (por ejemplo `IA local · qwen2.5:3b`). Debajo del selector se indica si cada modelo está **lista** o por qué no (servidor apagado o modelo sin descargar).
+
+Si el diagrama usa la IA local y su servidor no responde, la IA lo avisa en el chat y entiende solo comandos simples (crear clases, agregar atributos…); nunca pasa en silencio a Gemini.
+
+Para levantarla, el `docker compose --env-file .env up --build` habitual incluye los servicios `ollama` y `ollama-pull`: la primera vez se descarga el modelo (unos 2 GB) en el volumen `ollama_models`. En una laptop sin GPU dedicada el modelo corre en el procesador: cada respuesta tarda entre 20 segundos y un minuto, y la primera después de arrancar algo más porque carga el modelo en memoria. Para que corra en un servidor propio en la nube, vea `docs/deployment.md` (sección *Local AI*).
+
 ### Colaboración y miembros
 
 El propietario puede abrir `Miembros` en la barra superior, escribir el correo de una cuenta existente y agregarla inmediatamente como `Editor` o `Viewer`. No se envían correos: este MVP trabaja únicamente con usuarios registrados. Si el correo no existe, primero hay que crear la cuenta en **Gestión de usuarios**.
