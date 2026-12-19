@@ -48,7 +48,7 @@ def env(monkeypatch):
 
     monkeypatch.setattr(main_module, "publish", publish)
     monkeypatch.setattr(main_module, "SessionLocal", Session)
-    monkeypatch.setattr(brain, "get_llm", lambda: llm)
+    monkeypatch.setattr(brain, "get_llm", lambda *_provider: llm)
     main_module.app.dependency_overrides[main_module.get_db] = get_db
     main_module.app.dependency_overrides[main_module.current_user] = lambda: SimpleNamespace(id=who["id"], name=NAMES[who["id"]], role="editor")
     with Session() as db:

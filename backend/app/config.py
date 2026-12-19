@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     MINIO_SECURE: bool = False
     LLM_PROVIDER: str = "gemini"
     LLM_TIMEOUT_MS: int = 30000
+    # Local AI: a self-hosted Ollama server (a container of this stack, or a server of the team in the cloud). Nothing goes to a public AI API.
+    OLLAMA_URL: str = "http://ollama:11434"
+    OLLAMA_MODEL: str = "qwen2.5:3b"
+    OLLAMA_TIMEOUT_MS: int = 180000  # CPU inference of a 3B model can take a minute on a laptop
 
     class Config:
         env_file = ".env"

@@ -90,3 +90,22 @@ docker compose --env-file .env --profile production restart deploy-gateway
 Generated URLs are `https://api-primerpacialsw.duckdns.org/deployments/<slug>`. Only the fixed `app-primerpacialsw.duckdns.org` and `api-primerpacialsw.duckdns.org` DNS records are required; generated deployments are Nginx paths and do not need per-project or wildcard DNS records. Never expose generated services over plain HTTP in production.
 
 Certbot renewal runs in the `certbot` service. After a successful renewal, reload or restart `deploy-gateway` so Nginx reads the renewed certificate.
+
+## Local AI (Ollama)
+
+Besides Gemini, each diagram can be answered by the team's own model served by [Ollama](https://ollama.com). The owner picks it in the chat under *Ajustes de la IA*. The model runs on hardware the team controls, so diagrams and chat never go to a public AI API.
+
+- `ollama` serves the model. Its port is published only on `127.0.0.1:${OLLAMA_PORT:-11434}`; the backend reaches it as `http://ollama:11434` on the Compose network.
+- `ollama-pull` runs once on `up`, downloads `OLLAMA_MODEL` into the `ollama_models` volume and exits. Later runs find the model and finish immediately.
+- `OLLAMA_MODEL` defaults to `qwen2.5:3b` (about 1.9 GB, CPU-friendly). On a server with more RAM or a GPU, a larger model such as `qwen2.5:7b` answers better; change the variable and run `docker compose --env-file .env up ollama-pull`.
+- `GET /ai/providers` reports whether each provider can answer (`Lista`, server down, or model not pulled).
+
+### Running the model on your own cloud server
+
+The model can live on a separate server of the team (for example a VM with a GPU) while the rest of the stack stays where it is:
+
+1. On that server: `docker run -d --name ollama -v ollama:/root/.ollama -p 11434:11434 ollama/ollama`, then `docker exec ollama ollama pull qwen2.5:3b`.
+2. In the platform `.env`: `OLLAMA_URL=http://<private-address-of-that-server>:11434` and `OLLAMA_MODEL=qwen2.5:3b`. Restart the backend.
+
+Ollama has no authentication. Never expose its port to the internet: reach it through a private network, a VPN, a firewall rule that only admits the platform's server, or an SSH tunnel (`ssh -N -L 11434:localhost:11434 <user>@<server>` and `OLLAMA_URL=http://host.docker.internal:11434`).
+

@@ -303,7 +303,7 @@ def test_mongo_assistant_keeps_rule_fallback_and_applies_authorized_action(monke
     trigger = {"content": "crea una clase Cliente", "channel": "diseno"}
     store = MongoStore("unused", "unused", client=MemoryClient())
     store.diagrams.documents.append(diagram)
-    monkeypatch.setattr(brain, "get_llm", lambda: None)
+    monkeypatch.setattr(brain, "get_llm", lambda *_provider: None)
     async def no_event(*_args, **_kwargs): pass
     monkeypatch.setattr(mongo_routes.legacy, "publish", no_event)
 
@@ -335,7 +335,7 @@ def test_mongo_development_brain_proposes_and_contextualizes_endpoint_specs(monk
     llm = SimpleNamespace(generate=lambda *_args, **_kwargs: {"reply": "Propongo contar clientes.", "actions": [], "endpoints": [
         {"class_name": "Customer", "name": "countCustomers", "kind": "count"},
     ]})
-    monkeypatch.setattr(brain, "get_llm", lambda: llm)
+    monkeypatch.setattr(brain, "get_llm", lambda *_provider: llm)
     async def publish(did, event, payload): events.append((did, event, payload))
     monkeypatch.setattr(mongo_routes.legacy, "publish", publish)
 

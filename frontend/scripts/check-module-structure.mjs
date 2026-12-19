@@ -28,6 +28,7 @@ const files = [
   "features/chat/useAiHighlight.js",
   "features/chat/useAiSettings.js",
   "features/chat/AiSettings.jsx",
+  "features/chat/ai-provider.js",
   "features/canvas/click-guard.js",
   "features/chat/EndpointList.jsx",
   "features/chat/endpoint-model.js",

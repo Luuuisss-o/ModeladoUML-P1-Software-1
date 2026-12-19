@@ -133,6 +133,7 @@ def diagram_to_document(diagram: Any) -> dict[str, Any]:
         "ai_enabled": bool(_read(diagram, "ai_enabled", True)),
         "ai_can_edit": bool(_read(diagram, "ai_can_edit", True)),
         "ai_requires_approval": bool(_read(diagram, "ai_requires_approval", True)),
+        "ai_provider": _read(diagram, "ai_provider", None),  # "gemini" | "local"; None = the server default (LLM_PROVIDER)
         "updated_at": _value(_read(diagram, "updated_at")) or utc_now(),
         "classes": classes,
         "relations": [{

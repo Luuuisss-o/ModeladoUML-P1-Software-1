@@ -165,6 +165,19 @@ class SettingsBody(BaseModel):
     ai_enabled: bool
     ai_can_edit: bool
     ai_requires_approval: bool = True
+    ai_provider: str | None = None  # None keeps the current one
+
+    @field_validator("ai_provider")
+    @classmethod
+    def known_provider(cls, value):
+        from .assistant.llm import AI_PROVIDERS
+        if value is not None and value not in AI_PROVIDERS: raise ValueError("Proveedor de IA no válido: use gemini o local")
+        return value
+
+
+def _ai_settings_json(d):
+    return {"ai_enabled": d.get("ai_enabled", True), "ai_can_edit": d.get("ai_can_edit", True), "ai_requires_approval": d.get("ai_requires_approval", True),
+            "ai_provider": d.get("ai_provider") or legacy.settings.LLM_PROVIDER}
 
 
 class DeviceTokenBody(BaseModel):
@@ -600,14 +613,24 @@ async def mongo_delete_relation(relation_id: uuid.UUID, store: MongoStore = Depe
 @router.get("/diagrams/{diagram_id}/ai-settings")
 def mongo_get_settings(diagram_id: uuid.UUID, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
     d, _ = _find_diagram(store, user, diagram_id)
-    return {"ai_enabled": d.get("ai_enabled", True), "ai_can_edit": d.get("ai_can_edit", True), "ai_requires_approval": d.get("ai_requires_approval", True)}
+    return _ai_settings_json(d)
 
 
 @router.put("/diagrams/{diagram_id}/ai-settings")
 async def mongo_set_settings(diagram_id: uuid.UUID, body: SettingsBody, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
     d = _owner(store, user, diagram_id); d["ai_enabled"], d["ai_can_edit"], d["ai_requires_approval"] = body.ai_enabled, body.ai_can_edit, body.ai_requires_approval
+    if body.ai_provider and body.ai_provider != (d.get("ai_provider") or legacy.settings.LLM_PROVIDER):
+        store.record_activity(d["id"], user, "ai.provider_changed", "diagram", d["id"], f"{user['name']} cambió la IA del diagrama a {'la IA local' if body.ai_provider == 'local' else 'Gemini (nube)'}")
+    if body.ai_provider: d["ai_provider"] = body.ai_provider
     d["settings"] = {"ai_enabled": body.ai_enabled, "ai_can_edit": body.ai_can_edit, "ai_requires_approval": body.ai_requires_approval}; _save_diagram(store, d)
-    payload = {"ai_enabled": d["ai_enabled"], "ai_can_edit": d["ai_can_edit"], "ai_requires_approval": d["ai_requires_approval"]}; await _event(d["id"], "ai.settings", **payload); return payload
+    payload = _ai_settings_json(d); await _event(d["id"], "ai.settings", **payload); return payload
+
+
+@router.get("/ai/providers")
+def mongo_ai_providers(user=Depends(current_user)):
+    """Which AI each diagram can use and whether it is ready (the local server answers and has the model)."""
+    from .assistant.llm import providers_status
+    return providers_status()
 
 
 def _endpoint_json(store, spec):
@@ -970,7 +993,7 @@ def _chat_json(store, message):
     author = store.user_by_id(message["author_user_id"]) if message.get("author_user_id") is not None else None
     return {"id": message["id"], "diagram_id": message["diagram_id"], "author_user_id": message.get("author_user_id"),
             "author_name": author["name"] if author else None, "author_kind": message["author_kind"], "content": message["content"],
-            "reply_to_id": message.get("reply_to_id"), "channel": message["channel"], "created_at": iso_utc(message["created_at"]),
+            "reply_to_id": message.get("reply_to_id"), "channel": message["channel"], "created_at": iso_utc(message["created_at"]), "ai_model": message.get("ai_model"),
             "image": {"id": message["image"]["id"], "name": message["image"].get("name")} if message.get("image") else None}
 
 
