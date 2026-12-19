@@ -131,16 +131,19 @@ El ZIP generado incluye `src/main/resources/schema.sql`, producido por la misma 
 
 El backend generado se ejecuta desde la carpeta `generated-spring-backend` del ZIP con `docker compose up --build`. Sin Docker, iniciá PostgreSQL con la base `uml_db`, usuario `postgres` y contraseña `postgres`, y ejecutá `mvn spring-boot:run`. La API queda disponible en `http://localhost:8080`.
 
-### IA del equipo: Gemini o IA local
+### IA del equipo: Gemini, IA local o modelo propio
 
-La IA del chat (canales Diseño, Desarrollo y Test) puede responder con dos modelos:
+La IA del chat (canales Diseño, Desarrollo y Test) actúa como una **ingeniera de software senior del equipo**: responde dudas de UML (atributos derivados, multiplicidades, clases de asociación), requisitos, patrones, SOLID, arquitectura, bases de datos, pruebas y Spring Boot con una explicación breve y un ejemplo tomado del diagrama, sin tocarlo; y cuando se le pide, propone o aplica cambios. Puede responder con tres modelos:
 
 - **Integrada (Gemini)**: modelo de Google en la nube. Necesita `GEMINI_API_KEY` en el `.env` del servidor.
-- **Local (Ollama)**: un modelo propio (por defecto `qwen2.5:3b`) servido por Ollama en un servidor del equipo. El diagrama y el chat no salen de ese servidor: no se usa ninguna API pública de IA.
+- **Local (Ollama)**: un modelo general (por defecto `qwen2.5:3b`) servido por Ollama en un servidor del equipo. El diagrama y el chat no salen de ese servidor: no se usa ninguna API pública de IA.
+- **Modelo propio (Gemma entrenado)**: el modelo que entrenó el equipo (Gemma 3 1B + LoRA, notebook `training/finetune_colab.ipynb` del repositorio parcial_sw) como mentor y desarrollador senior del diagrama. Corre en el mismo Ollama y, además, dentro de los celulares. Para activarlo, copie el `.gguf` exportado en `models/assistant.gguf` y ejecute `docker compose --env-file .env up ollama-import`. El servidor le habla con el mismo prompt y el mismo formato con los que fue entrenado (si cambiaran, el modelo perdería lo aprendido); sus acciones se traducen a las del diagrama y quedan como propuesta.
 
 **Cada miembro elige, en cada pedido, qué IA le responde**: junto al botón **Enviar** está el selector **IA** con *Integrada (Gemini)* y *Local (Ollama)*; si una no está disponible aparece como "no disponible". La elección se recuerda en el navegador para ese diagrama. El pedido muestra a todos a qué IA se le hizo ("para IA local" / "para IA integrada") y la respuesta, qué modelo la escribió. En la misma conversación se puede, por ejemplo, pedir una revisión a la IA local y un cambio a la integrada.
 
 Mientras alguien no elija, se usa la **IA por defecto del diagrama**, que el propietario define en **Chat → Ajustes de la IA**; el cambio llega a todos en tiempo real y queda en la actividad. El botón *Resumir* de la tarjeta de novedades usa siempre la IA por defecto.
+
+**Multiplicidades.** Toda relación que propone la IA (asociación, agregación o composición) trae sus multiplicidades (`1`, `0..1`, `*`, `0..*`, `1..*` o un rango como `2..5`), y la propuesta las muestra: "Relacionar Empleado con Venta (association 1 → 0..*)". Si ya existe una relación entre esas dos clases, la IA **la corrige** en lugar de crear otra ("Corregir la relación Pago con Venta (composition, 1..* → 1)"), e incluso invierte su sentido si se pidió al revés. Se guardan con la convención del editor: cada número va junto a su clase (`Cliente (1) — (0..*) Venta`: cada cliente tiene muchas ventas y cada venta, un cliente). Revisalas antes de aceptar: los modelos chicos (IA local de 3B y modelo propio de 1B) pueden equivocar la cardinalidad.
 
 Con cualquiera de las dos se puede pedir cambios ("@ia creá la clase Pago con monto y fecha"), pedir recomendaciones o una revisión ("@ia qué le falta a Venta?"), explicaciones de UML o un resumen de lo ocurrido. Los cambios quedan como propuesta hasta que alguien del equipo los acepte; si el propietario desactiva "Los cambios de la IA requieren la aprobación del equipo", la IA los aplica directamente.
 
@@ -167,6 +170,15 @@ Los movimientos y cursores son efímeros: no se guardan en PostgreSQL ni actuali
 ## Detener, resetear y resolver problemas
 
 ## Asistente local de voz y texto
+
+### Diagramador en el celular
+
+Al abrir la aplicación `mobile/` se elige **Diagramador UML** o **API generada (UAP)**. En el Diagramador:
+
+- **Sesión**: servidor (emulador `http://10.0.2.2:8000`; teléfono `http://<IP de la PC>:8000`), correo y contraseña de la plataforma. La sesión queda guardada solo en el celular.
+- **Editar**: la lista de diagramas muestra el rol de cada uno. Las clases se ven como tarjetas con atributos y métodos; se pueden crear, renombrar y eliminar clases, agregar o quitar atributos y métodos, y crear o eliminar relaciones (con multiplicidades). Los lectores solo ven el diagrama. La ubicación de las clases se ordena desde la web.
+- **IA del equipo en el celular** (ícono de cerebro): el **modelo propio** corre dentro del teléfono con llama.cpp. La primera vez lo descarga del servidor (`GET /models/assistant/download`, unos 0,8 GB) y verifica su SHA-256; después funciona sin volver a descargarlo. Si el servidor no tiene el modelo entrenado, usa el Gemma base incluido en la aplicación y lo avisa. Se le escribe o se le dicta por voz (reconocimiento sin conexión) y recuerda las consultas previas de la persona. Los cambios que propone se muestran en una lista y se aplican solo al tocar **Aplicar**; eliminar o renombrar se hace desde el editor.
+- **Importar desde foto** (ícono de cámara): elegir una foto del diagrama, revisar las clases detectadas y agregar las marcadas. A diferencia del asistente, **la lectura de la foto la hace la IA del servidor** (la misma de la web).
 
 ### Aplicación móvil Flutter
 

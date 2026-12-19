@@ -165,7 +165,7 @@ class ChatBody(BaseModel):
     @classmethod
     def known_provider(cls, value):
         from .assistant.llm import AI_PROVIDERS
-        if value is not None and value not in AI_PROVIDERS: raise ValueError("Proveedor de IA no válido: use gemini o local")
+        if value is not None and value not in AI_PROVIDERS: raise ValueError("Proveedor de IA no válido: use gemini, local o equipo")
         return value
 
 
@@ -179,7 +179,7 @@ class SettingsBody(BaseModel):
     @classmethod
     def known_provider(cls, value):
         from .assistant.llm import AI_PROVIDERS
-        if value is not None and value not in AI_PROVIDERS: raise ValueError("Proveedor de IA no válido: use gemini o local")
+        if value is not None and value not in AI_PROVIDERS: raise ValueError("Proveedor de IA no válido: use gemini, local o equipo")
         return value
 
 
@@ -316,7 +316,7 @@ def mongo_delete_user(user_id: int, store: MongoStore = Depends(get_mongo_store)
         did = diagram["id"]
         store.diagrams.delete_one({"id": did})
         _drop_photos(did)
-        for collection in (store.chat_messages, store.activity, store.visits, store.deployments, store.endpoint_specs, store.ai_proposals, store.test_runs):
+        for collection in (store.chat_messages, store.activity, store.visits, store.deployments, store.endpoint_specs, store.ai_proposals, store.test_runs, store.requirements):
             collection.delete_many({"diagram_id": did})
     store.diagrams.update_many({}, {"$pull": {"members": {"user_id": user_id}}})
     store.chat_messages.update_many({"author_user_id": user_id}, {"$set": {"author_user_id": None}})
@@ -354,7 +354,7 @@ def mongo_delete_diagram(diagram_id: uuid.UUID, store: MongoStore = Depends(get_
         cleanup(SimpleNamespace(**deployment))
     store.diagrams.delete_one({"id": document["id"]})
     _drop_photos(document["id"])
-    for collection in (store.chat_messages, store.activity, store.visits, store.deployments, store.endpoint_specs, store.ai_proposals, store.test_runs):
+    for collection in (store.chat_messages, store.activity, store.visits, store.deployments, store.endpoint_specs, store.ai_proposals, store.test_runs, store.requirements):
         collection.delete_many({"diagram_id": document["id"]})
     return {"ok": True}
 
@@ -632,6 +632,38 @@ async def mongo_set_settings(diagram_id: uuid.UUID, body: SettingsBody, store: M
     if body.ai_provider: d["ai_provider"] = body.ai_provider
     d["settings"] = {"ai_enabled": body.ai_enabled, "ai_can_edit": body.ai_can_edit, "ai_requires_approval": body.ai_requires_approval}; _save_diagram(store, d)
     payload = _ai_settings_json(d); await _event(d["id"], "ai.settings", **payload); return payload
+
+
+_team_model_hash = {}
+
+
+def _team_model_info():
+    """Metadata of models/assistant.gguf for the phones. The SHA-256 of a ~0.8 GB file is computed once per version (size + mtime)."""
+    import hashlib
+    from pathlib import Path
+    path = Path(legacy.settings.TEAM_MODEL_PATH)
+    if not path.is_file(): return None
+    stat = path.stat(); key = (stat.st_size, stat.st_mtime_ns)
+    if _team_model_hash.get("key") != key:
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""): digest.update(chunk)
+        _team_model_hash.update(key=key, sha256=digest.hexdigest())
+    version = datetime.fromtimestamp(stat.st_mtime, tz=legacy.timezone.utc).strftime("%Y.%m.%d-%H%M")
+    return {"available": True, "name": legacy.settings.TEAM_MODEL_NAME, "version": version, "size": stat.st_size, "sha256": _team_model_hash["sha256"]}
+
+
+@router.get("/models/assistant")
+def mongo_team_model(user=Depends(current_user)):
+    """What the phone needs to decide whether to download the team's model (it compares version and verifies the SHA-256)."""
+    return _team_model_info() or {"available": False, "detail": "El servidor todavía no tiene el modelo propio (models/assistant.gguf)"}
+
+
+@router.get("/models/assistant/download")
+def mongo_team_model_download(user=Depends(current_user)):
+    from fastapi.responses import FileResponse
+    if not _team_model_info(): raise HTTPException(404, "El servidor todavía no tiene el modelo propio")
+    return FileResponse(legacy.settings.TEAM_MODEL_PATH, media_type="application/octet-stream", filename="assistant.gguf")
 
 
 @router.get("/ai/providers")

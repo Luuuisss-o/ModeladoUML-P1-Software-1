@@ -17,6 +17,16 @@ This Flutter app is a focused conversational assistant for a generated UAP v1 ba
 
 The orchestrator embeds a bounded, deterministic summary of the discovered service, entities, fields and tools in a strict prompt. The formal stages are `IntentInterpreter`, `UapCommandParser`, `UapValidator`, confirmation gate and the single `UapClient.invoke` execution seam. Natural Spanish CRUD requests are parsed deterministically against discovered metadata; unknown fields, invalid values, non-positive IDs and ambiguous entities are refused. The model accepts only a JSON answer or general tool candidate, tolerates harmless Markdown JSON fences, and never supplies executable URLs, SQL, shell or reflection content.
 
+## Diagramador mode (UML platform)
+
+The entry screen (`ModeSelectorScreen` in `lib/main.dart`) offers **Diagramador UML** next to the UAP client. That mode lives in `lib/team/` and talks to the UML platform backend (the editor's own API), never to a generated Spring API:
+
+- `platform_api.dart`: sign-in, diagrams, class/attribute/method/relation editing, photo import and the team model download, with the member's JWT (kept in `SharedPreferences` on the device). It is a separate domain from `UapClient`, which remains the only execution seam for generated APIs.
+- `assistant_prompt.dart`: the exact contract of the team's fine-tuned model (Gemma 3 1B + LoRA, repository parcial_sw `training/`). `test/team_test.dart` checks the system prompt equals `backend/app/assistant/team_model.py` and that the user message matches the training fixture byte for byte.
+- `team_model_manager.dart`: downloads `GET /models/assistant/download`, verifies the SHA-256 of `GET /models/assistant`, keeps the file for offline use, and falls back to the bundled base Gemma when the server has no trained model. The team model loads with a 4096-token context and answers with up to 768 tokens (the UAP assistant keeps 2048/256).
+- `tool_runner.dart`: applies the model's actions only after the person taps **Aplicar** (the in-app confirmation); destructive ones (delete/rename) are never applied from the AI.
+- `photo_import_screen.dart`: picks an image through the `pickImage` method of the `uap/model_picker` channel. Photo reading is done by the platform's vision AI on the server, an explicit exception to the local-only rule requested for this feature; the assistant itself stays on-device.
+
 ## Assistant modes
 
 - **History** keeps the conversation list and compact text composer, with a microphone shortcut.

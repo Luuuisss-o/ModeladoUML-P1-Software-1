@@ -82,12 +82,14 @@ def test_get_llm_picks_the_diagram_provider_and_local_never_falls_back_to_gemini
     assert isinstance(llm.get_llm(None), llm.OllamaLLM), "the server default can be the local AI"
 
 
-def test_providers_status_lists_both_and_is_cached(monkeypatch):
+def test_providers_status_lists_the_three_and_is_cached(monkeypatch):
     monkeypatch.setattr(llm.settings, "GEMINI_API_KEY", ""); llm._status_cache.update(at=0.0, value=None)
     calls = []
     monkeypatch.setattr(llm.OllamaLLM, "status", lambda self: calls.append(1) or (True, "Lista"))
+    from app.assistant import team_model
+    monkeypatch.setattr(team_model.TeamModelLLM, "status", lambda self: (False, "El modelo propio no está importado"))
     first = llm.providers_status(now=100.0)
-    assert [(p["id"], p["available"]) for p in first] == [("gemini", False), ("local", True)]
+    assert [(p["id"], p["available"]) for p in first] == [("gemini", False), ("local", True), ("equipo", False)]
     assert first[0]["detail"] == "Falta GEMINI_API_KEY en el servidor" and first[1]["model"] == llm.settings.OLLAMA_MODEL
     assert llm.providers_status(now=110.0) is first and len(calls) == 1, "cached for a few seconds"
     llm.providers_status(now=200.0); assert len(calls) == 2

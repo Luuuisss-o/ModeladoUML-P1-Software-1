@@ -15,7 +15,8 @@ enum LocalLlmStatus {
 abstract class LocalLlmEngine {
   LocalLlmStatus get status;
   Future<String> chooseModel();
-  Future<void> load(String modelPath);
+  /// [contextSize]: tokens of context. The team model needs ~1700 for its trained prompt + diagram.
+  Future<void> load(String modelPath, {int contextSize = 2048});
   Future<void> unload();
   Future<String> generate(String prompt, {int maxTokens = 256});
 }
@@ -29,6 +30,7 @@ class AndroidLlamaCppEngine implements LocalLlmEngine {
   final LlamaEngine _engine;
   LocalLlmStatus _status = LocalLlmStatus.modelNotInstalled;
   String? _loadedPath;
+  int? _loadedContext;
   Future<void> _generationQueue = Future<void>.value();
 
   @override
@@ -45,7 +47,7 @@ class AndroidLlamaCppEngine implements LocalLlmEngine {
   }
 
   @override
-  Future<void> load(String modelPath) async {
+  Future<void> load(String modelPath, {int contextSize = 2048}) async {
     if (!await ModelPathPolicy.isValidFile(modelPath)) {
       _status = LocalLlmStatus.error;
       throw const FormatException(
@@ -54,13 +56,14 @@ class AndroidLlamaCppEngine implements LocalLlmEngine {
     }
     _status = LocalLlmStatus.loading;
     try {
-      if (_loadedPath != modelPath) {
+      if (_loadedPath != modelPath || _loadedContext != contextSize) {
         await _engine.unloadModel();
         await _engine.loadModel(
           modelPath,
-          modelParams: const ModelParams(contextSize: 2048, gpuLayers: 0),
+          modelParams: ModelParams(contextSize: contextSize, gpuLayers: 0),
         );
         _loadedPath = modelPath;
+        _loadedContext = contextSize;
       }
       _status = LocalLlmStatus.ready;
     } catch (error) {
@@ -93,7 +96,7 @@ class AndroidLlamaCppEngine implements LocalLlmEngine {
       final output = StringBuffer();
       await for (final chunk in _engine.create([
         LlamaChatMessage.fromText(role: LlamaChatRole.user, text: prompt),
-      ], params: GenerationParams(maxTokens: maxTokens.clamp(32, 256)))) {
+      ], params: GenerationParams(maxTokens: maxTokens.clamp(32, 1024)))) {
         final text = chunk.choices.first.delta.content;
         if (text != null) output.write(text);
       }

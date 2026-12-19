@@ -55,6 +55,7 @@ services:
       # Local AI (Ollama). Point OLLAMA_URL at a server of the team (e.g. a cloud VM) to run the model there instead of in this stack.
       OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      TEAM_MODEL_NAME: ${TEAM_MODEL_NAME:-uml-equipo}
       FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase-adminsdk.json
     depends_on:
       mongodb: { condition: service_healthy }
@@ -67,6 +68,7 @@ services:
       - deploy_build:/deploy-build
       - deploy_gateway_config:/deploy-gateway
       - whisper_models:/models
+      - ./models:/team-model:ro  # the team's fine-tuned model (models/assistant.gguf, git-ignored), served to the phones
       - ./firebase-adminsdk.json:/run/secrets/firebase-adminsdk.json:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
@@ -82,6 +84,7 @@ services:
       OLLAMA_KEEP_ALIVE: 30m  # keep the model in memory between questions so the chat does not reload it each time
     volumes:
       - ollama_models:/root/.ollama
+      - ./models:/import:ro  # models/assistant.gguf: the team's fine-tuned model, imported by ollama-import
     ports: ["127.0.0.1:${OLLAMA_PORT:-11434}:11434"]  # only this computer: the backend reaches it through the compose network
     healthcheck:
       test: ["CMD", "ollama", "list"]
@@ -94,6 +97,21 @@ services:
     entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen2.5:3b}"]
     environment:
       OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama: { condition: service_healthy }
+    restart: "no"
+  ollama-import:
+    # One-shot: registers the team's fine-tuned GGUF (models/assistant.gguf) in Ollama as TEAM_MODEL_NAME. Without the file it does nothing.
+    # Re-run it after replacing the file: docker compose --env-file .env up ollama-import
+    image: ollama/ollama:latest
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - 'if [ -f /import/assistant.gguf ]; then printf "FROM /import/assistant.gguf\nPARAMETER stop <end_of_turn>\nPARAMETER num_ctx 4096\n" > /tmp/Modelfile && ollama create "$$TEAM_MODEL_NAME" -f /tmp/Modelfile; else echo "Sin models/assistant.gguf: el modelo propio no se importa"; fi'
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      TEAM_MODEL_NAME: ${TEAM_MODEL_NAME:-uml-equipo}
+    volumes:
+      - ./models:/import:ro
     depends_on:
       ollama: { condition: service_healthy }
     restart: "no"

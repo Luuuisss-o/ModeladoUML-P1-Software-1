@@ -56,6 +56,19 @@ SYSTEM = (
     "Roles: desarrolladora (intent 'edit': crear clases, atributos, métodos y relaciones mediante 'actions'), revisora ('review': señala problemas reales del diagrama, "
     "como clases sin identificador, relaciones sin sentido, nombres inconsistentes o clases aisladas), consultora ('suggest'), mentora ('explain': explica conceptos UML con claridad), "
     "'summary' para resumir lo ocurrido y 'chat' para lo demás. "
+    "INGENIERA DE SOFTWARE DEL EQUIPO: respondes como una ingeniera senior las dudas de cualquier integrante sobre UML 2.5 (atributos derivados, "
+    "multiplicidades, clases de asociación, interfaces), requisitos y casos de uso, patrones de diseño, principios SOLID, arquitectura en capas, "
+    "modelado de bases de datos, pruebas, APIs REST y Spring Boot. Ante una duda usa intent 'explain': explicación clara de 2 a 8 líneas con un ejemplo, "
+    "idealmente con las clases reales del diagrama, sin 'actions'; si la duda revela un problema del diagrama, menciónalo y sugiere cómo pedirte el cambio. "
+    "Dirección de las relaciones: en herencia la clase hija es source y la padre target; en agregación y composición la PARTE es source y el TODO es target "
+    "(DetalleVenta -> Venta). "
+    "MULTIPLICIDADES: en toda asociación, agregación y composición indica SIEMPRE cada_origen_tiene y cada_destino_tiene con valores UML "
+    "(1, 0..1, *, 0..*, 1..* o un rango como 2..5): cada_origen_tiene = cuántos objetos de la clase target tiene CADA objeto de la clase source; "
+    "cada_destino_tiene = cuántos objetos de source tiene CADA objeto de target. Ejemplo: 'un Empleado registra muchas Ventas y cada Venta la registra un solo Empleado', "
+    "con source Empleado y target Venta: cada_origen_tiene 0..* y cada_destino_tiene 1. "
+    "Cada relación del contexto trae su 'lectura' en español: úsala para entender y explicar la cardinalidad actual. "
+    "Para corregir el tipo o la cardinalidad de una relación que ya existe usa update_relation con source_class_name, target_class_name y los valores nuevos; "
+    "nunca crees una segunda relación entre las mismas clases. Revisa las multiplicidades en 'relaciones' y señala las que faltan o no tienen sentido. "
     "Reglas: usa nombres de clase tal como aparecen en el contexto y nunca inventes IDs; en 'actions' usa class_name, source_class_name y target_class_name. "
     "Tipos de atributo: string, integer, long, decimal, boolean, date, datetime, uuid. Tipos de relación: association, aggregation, composition, inheritance, dependency. "
     "Para clases solo puedes crear; no puedes eliminar ni renombrar clases, ni eliminar atributos, métodos o relaciones: si te lo piden, explica que eso lo hace la persona desde el editor. "
@@ -74,7 +87,8 @@ LOCAL_HINTS = (
     "describirlo solo en 'reply' NO aplica nada. Si es una pregunta, un análisis o una explicación, 'actions' va vacío aunque recomiendes cambios. Ejemplos: "
     "pedido 'agregá a Cliente el atributo telefono' -> {\"intent\":\"edit\",\"reply\":\"Propongo agregar telefono: string a Cliente.\",\"actions\":[{\"action\":\"add_attribute\",\"class_name\":\"Cliente\",\"attribute_name\":\"telefono\",\"attribute_type\":\"string\"}],\"endpoints\":[]}; "
     "pedido 'creá la clase Pago' -> {\"intent\":\"edit\",\"reply\":\"Propongo crear la clase Pago.\",\"actions\":[{\"action\":\"create_class\",\"class_name\":\"Pago\"}],\"endpoints\":[]}; "
-    "pedido 'Venta tiene muchos DetalleVenta' -> {\"intent\":\"edit\",\"reply\":\"Propongo una composición de Venta a DetalleVenta.\",\"actions\":[{\"action\":\"create_relation\",\"source_class_name\":\"Venta\",\"target_class_name\":\"DetalleVenta\",\"relation_type\":\"composition\"}],\"endpoints\":[]}; "
+    "pedido 'Venta tiene muchos DetalleVenta' -> {\"intent\":\"edit\",\"reply\":\"Propongo una composición: DetalleVenta es parte de Venta.\",\"actions\":[{\"action\":\"create_relation\",\"source_class_name\":\"DetalleVenta\",\"target_class_name\":\"Venta\",\"relation_type\":\"composition\",\"cada_origen_tiene\":\"1\",\"cada_destino_tiene\":\"1..*\"}],\"endpoints\":[]}; "
+    "pedido 'un Cliente tiene muchas Ventas, corregí la cardinalidad' -> {\"intent\":\"edit\",\"reply\":\"Propongo corregir la relación: cada Venta es de un Cliente y un Cliente tiene muchas Ventas.\",\"actions\":[{\"action\":\"update_relation\",\"source_class_name\":\"Cliente\",\"target_class_name\":\"Venta\",\"cada_origen_tiene\":\"0..*\",\"cada_destino_tiene\":\"1\"}],\"endpoints\":[]}; "
     "pedido 'agregá a Venta el método calcularTotal que devuelve decimal' -> {\"intent\":\"edit\",\"reply\":\"Propongo agregar calcularTotal(): decimal a Venta.\",\"actions\":[{\"action\":\"add_method\",\"class_name\":\"Venta\",\"method_name\":\"calcularTotal\",\"return_type\":\"decimal\"}],\"endpoints\":[]}; "
     "pedido 'qué le falta a Venta?' -> {\"intent\":\"review\",\"reply\":\"A Venta le falta un identificador y la fecha; te recomiendo agregarlos con @ia.\",\"actions\":[],\"endpoints\":[]}. "
     "Usa solo los campos de los ejemplos, con los nombres reales del diagrama; los tipos van en minúscula."
@@ -171,7 +185,7 @@ def build_context(db, diagram, trigger, requester):
         context = {
             "chat": trigger["channel"], "diagrama": diagram["title"],
             "clases": [{"nombre": c.name, "atributos": [f"{a.name}: {a.type}" for a in c.attributes], "metodos": [f"{m.name}(): {m.return_type}" for m in c.methods]} for c in classes],
-            "relaciones": [{"origen": r.source.name, "destino": r.target.name, "tipo": r.type.value, "multiplicidad": [r.source_multiplicity, r.target_multiplicity]} for r in relations],
+            "relaciones": [{"origen": r.source.name, "destino": r.target.name, "tipo": r.type.value, "multiplicidad": [r.source_multiplicity, r.target_multiplicity], "lectura": reading(r)} for r in relations],
             "chat_reciente": [{"autor": "IA" if m["author_kind"] == "ai" else ((db.user_by_id(m.get("author_user_id")) or {}).get("name") or "Usuario eliminado"), "texto": m["content"][:500]} for m in reversed(chats)],
             "actividad_reciente": [a["summary"] for a in reversed(activities)],
             "desde_su_ultima_visita": missed_since_last_visit(db, diagram, requester),
@@ -213,7 +227,7 @@ def build_context(db, diagram, trigger, requester):
         "chat": trigger.channel,
         "diagrama": diagram.title,
         "clases": [{"nombre": c.name, "atributos": [f"{a.name}: {a.type}" for a in c.attributes], "metodos": [f"{m.name}(): {m.return_type}" for m in c.methods]} for c in classes],
-        "relaciones": [{"origen": r.source.name, "destino": r.target.name, "tipo": r.type.value, "multiplicidad": [r.source_multiplicity, r.target_multiplicity]} for r in relations],
+        "relaciones": [{"origen": r.source.name, "destino": r.target.name, "tipo": r.type.value, "multiplicidad": [r.source_multiplicity, r.target_multiplicity], "lectura": reading(r)} for r in relations],
         "chat_reciente": [{"autor": "IA" if m.author_kind == "ai" else (m.author.name if m.author else "Usuario eliminado"), "texto": m.content[:500]} for m in reversed(chat)],
         "actividad_reciente": [a.summary for a in reversed(activity)],
         "desde_su_ultima_visita": missed_since_last_visit(db, diagram, requester),
@@ -250,8 +264,22 @@ def describe(command, names):
         "add_method": lambda: f"Agregué el método {c.method_name}(): {c.return_type} a {names.get(c.class_id, '?')}",
         "update_attribute": lambda: f"Modifiqué el atributo {c.attribute_name} de {names.get(c.class_id, '?')}" + _changes(c),
         "update_method": lambda: f"Modifiqué el método {c.method_name} de {names.get(c.class_id, '?')}" + _changes(c),
-        "create_relation": lambda: f"Relacioné {names.get(c.source_class_id, '?')} con {names.get(c.target_class_id, '?')} ({c.relation_type})",
+        "create_relation": lambda: f"Relacioné {names.get(c.source_class_id, '?')} con {names.get(c.target_class_id, '?')} ({c.relation_type}{_mults(c.source_multiplicity, c.target_multiplicity)})",
+        "update_relation": lambda: f"Corregí la relación {names.get(c.source_class_id, '') or ''}{' con ' + names.get(c.target_class_id, '') if c.target_class_id else ''}".rstrip() + f" ({', '.join(x for x in (c.relation_type or '', _mults(c.source_multiplicity, c.target_multiplicity).strip()) if x)})",
     }.get(c.action, lambda: c.action)()
+
+
+def reading(r):
+    """The relation's multiplicities in plain Spanish, so models do not swap the ends: 'cada Cliente tiene 0..* Venta y cada Venta tiene 1 Cliente'.
+    source_multiplicity sits at the source end: how many SOURCE objects relate to one target (UML convention, used by the code generator)."""
+    source, target = r.source.name, r.target.name
+    if not (r.source_multiplicity or r.target_multiplicity): return f"{source} -> {target} sin multiplicidades: conviene definirlas"
+    return f"cada {source} tiene {r.target_multiplicity or '?'} {target} y cada {target} tiene {r.source_multiplicity or '?'} {source}"
+
+
+def _mults(source, target):
+    """' 1 → 0..*' for texts; empty when the relation has no multiplicities."""
+    return f" {source or '—'} → {target or '—'}" if source or target else ""
 
 
 def _changes(c): return " (" + ", ".join(x for x in (f"nombre: {c.new_name}" if c.new_name else "", f"tipo: {c.new_type}" if c.new_type else "") if x) + ")"
@@ -280,6 +308,20 @@ def _redundant(db, diagram_id, command):
         if detail is None: return f"No existe {'el atributo' if is_attr else 'el método'} {command.attribute_name or command.method_name} en {item.name}"
         same_name = not command.new_name or command.new_name.strip() == detail.name; same_type = not command.new_type or command.new_type == (detail.type if is_attr else detail.return_type)
         if same_name and same_type: return f"Sin cambios: {detail.name} ya era así"
+    elif command.action == "update_relation":
+        relation = None
+        if isinstance(db, MongoStore):
+            relation = next((r for r in (db.diagram_by_id(diagram_id) or {}).get("relations", []) if r["id"] == str(command.relation_id)), None)
+            get = lambda key: relation.get(key) if relation else None
+        else:
+            relation = db.get(Relation, command.relation_id)
+            get = lambda key: (relation.type.value if key == "type" else str(getattr(relation, key)) if key.endswith("_id") else getattr(relation, key)) if relation else None
+        if relation is None: return "La relación ya no existe en este diagrama"
+        flip = command.source_class_id and str(command.source_class_id) == str(get("target_id")) and str(command.target_class_id) == str(get("source_id"))
+        same_type = not command.relation_type or command.relation_type == get("type")
+        same_src = command.source_multiplicity is None or command.source_multiplicity == get("target_multiplicity" if flip else "source_multiplicity")
+        same_dst = command.target_multiplicity is None or command.target_multiplicity == get("source_multiplicity" if flip else "target_multiplicity")
+        if not flip and same_type and same_src and same_dst: return "Sin cambios: la relación ya era así"
     elif _already_there(db, diagram_id, command): return f"Ya existía: {describe(command, {}).lower()}"
     return None
 
@@ -343,7 +385,7 @@ async def apply_actions(db, requester, diagram, payloads):
     return done, list(dict.fromkeys(skipped)), touched
 
 
-PROPOSAL_KEYS = tuple(COMMAND_SCHEMA["properties"])
+PROPOSAL_KEYS = tuple(COMMAND_SCHEMA["properties"]) + ("source_multiplicity", "target_multiplicity")  # stored in the editor's convention
 PROPOSAL_TITLE = "Propuesta pendiente de aprobación"
 
 
@@ -357,7 +399,8 @@ def proposal_text(p):
         "add_method": lambda: f"Agregar el método {n('method_name')}(): {p.get('return_type') or 'void'} a {n('class_name')}",
         "update_attribute": lambda: f"Modificar el atributo {n('attribute_name')} de {n('class_name')}{changes}",
         "update_method": lambda: f"Modificar el método {n('method_name')} de {n('class_name')}{changes}",
-        "create_relation": lambda: f"Relacionar {n('source_class_name')} con {n('target_class_name')} ({n('relation_type')})",
+        "create_relation": lambda: f"Relacionar {n('source_class_name')} con {n('target_class_name')} ({n('relation_type')}{_mults(p.get('source_multiplicity'), p.get('target_multiplicity'))})",
+        "update_relation": lambda: f"Corregir la relación {n('source_class_name')} con {n('target_class_name')} (" + ", ".join(x for x in (str(p.get("relation_type") or ""), _mults(p.get('source_multiplicity'), p.get('target_multiplicity')).strip()) if x) + ")",
     }.get(p.get("action"), lambda: str(p.get("action")))()
 
 
@@ -386,6 +429,10 @@ async def propose_actions(db, requester, diagram, payloads, channel):
                 command = GeminiProvider._validate_command(raw, classes, relations)
                 reason = _redundant(db, diagram["id"], command)
                 if reason: skipped.append(reason); continue
+                if command.action == "update_relation" and raw.get("action") == "create_relation":
+                    raw["action"] = "update_relation"  # the pair already had a relation: the proposal corrects it
+                for key in ("source_multiplicity", "target_multiplicity"):
+                    if getattr(command, key) is not None: raw[key] = getattr(command, key)
             if raw.get("action") == "create_class": planned.add(str(raw.get("class_name") or "").strip().casefold())
             accepted.append(raw); done.append(proposal_text(raw))
         except (GeminiProviderError, HTTPException, ValueError, AttributeError, KeyError):
@@ -507,8 +554,15 @@ async def _answer(db, requester, diagram, trigger, may_edit, read_only=False, me
     # The AI the member chose for this message, else the diagram's default (each member picks it next to "Enviar").
     asked = trigger.get("ai_provider") if isinstance(trigger, dict) else getattr(trigger, "ai_provider", None)
     provider = asked or (diagram.get("ai_provider") if isinstance(diagram, dict) else getattr(diagram, "ai_provider", None))
-    llm = get_llm(provider); result = None
-    if llm:
+    llm = get_llm(provider); result = None; notes = []
+    if llm and getattr(llm, "provider", None) == "equipo":
+        # The fine-tuned model only works with the prompt and memory it was trained on (team_model.py), not with build_prompt.
+        try:
+            team_context, history = _team_memory(db, diagram, trigger, requester) if isinstance(db, MongoStore) else ([], [])
+            result = await asyncio.to_thread(llm.answer, diagram if isinstance(diagram, dict) else {}, requester_name, request, may_edit, team_context, history)
+            notes = result.pop("notes", [])
+        except LLMError: result = None
+    elif llm:
         hints = LOCAL_HINTS if getattr(llm, "provider", None) == "local" else ""
         try: result = await asyncio.to_thread(llm.generate, f"{SYSTEM} {CHANNEL_FOCUS.get(trigger_channel, CHANNEL_FOCUS['diseno'])}{hints}", build_prompt(build_context(db, diagram, trigger, requester), requester, request, may_edit), BRAIN_SCHEMA)
         except LLMError: result = None
@@ -518,7 +572,7 @@ async def _answer(db, requester, diagram, trigger, may_edit, read_only=False, me
         endpoints = result.get("endpoints") if isinstance(result.get("endpoints"), list) else []
         reply = str(result.get("reply") or "")
     else:  # model unavailable: the rule-based parser still understands simple Spanish commands
-        reply = f"{requester_name}, no pude usar {'la IA local (revisá que el servidor Ollama esté corriendo y tenga el modelo)' if provider == 'local' else 'el modelo de IA'}"
+        reply = f"{requester_name}, no pude usar {'la IA local (revisá que el servidor Ollama esté corriendo y tenga el modelo)' if provider == 'local' else 'el modelo propio del equipo (revisá que esté importado en Ollama)' if provider == 'equipo' else 'el modelo de IA'}"
         endpoints = []
         try:
             if isinstance(db, MongoStore):
@@ -547,7 +601,37 @@ async def _answer(db, requester, diagram, trigger, may_edit, read_only=False, me
         skipped.append(note)
     elif endpoints:
         proposed, refused = await apply_endpoints(db, requester, diagram, endpoints); done += proposed; skipped += refused
-    return compose_reply(reply, done, skipped, title), applied, touched
+    return compose_reply(reply, done, skipped + notes, title), applied, touched
+
+
+TEAM_MEMORY_MESSAGES, TEAM_MEMORY_HISTORY = 6, 3
+
+
+def _team_memory(store, diagram, trigger, requester):
+    """Hybrid memory in the shape the fine-tuned model was trained on: the team's recent messages of this chat channel, and the
+    requester's own previous questions to the AI with their answers (so 'agregale otro atributo' refers to THEIR thread)."""
+    trigger_id, channel = trigger.get("id"), trigger.get("channel", "diseno")
+    rows = [m for m in store.chat_messages.find({"diagram_id": diagram["id"], "channel": channel}, {"_id": False}).sort([("created_at", -1)]).limit(40) if m.get("id") != trigger_id]
+    rows.reverse()
+    names, by_id = {}, {m["id"]: m for m in rows}
+    def author(message):
+        uid = message.get("author_user_id")
+        if uid not in names: names[uid] = ((store.user_by_id(uid) or {}).get("name") or "Alguien") if uid is not None else "IA"
+        return names[uid]
+    team = []
+    for message in rows[-TEAM_MEMORY_MESSAGES:]:
+        if message.get("author_kind") == "ai":
+            asked = by_id.get(message.get("reply_to_id"))
+            team.append({"is_ai": True, "addressed_to": author(asked) if asked else None, "content": message["content"][:300]})
+        else:
+            team.append({"is_ai": False, "author": author(message), "content": message["content"][:300]})
+    history = []
+    for message in rows:
+        if message.get("author_kind") == "ai":
+            asked = by_id.get(message.get("reply_to_id"))
+            if asked and asked.get("author_user_id") == requester["id"]:
+                history.append({"question": strip_mention(asked["content"])[:300], "answer": message["content"][:300]})
+    return team, history[-TEAM_MEMORY_HISTORY:]
 
 
 def _mongo_snapshots(diagram):

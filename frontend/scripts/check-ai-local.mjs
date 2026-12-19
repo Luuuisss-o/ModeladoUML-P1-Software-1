@@ -7,7 +7,9 @@ assert.equal(providerOf({ ai_provider: "local" }), "local");
 assert.equal(providerOf({ ai_provider: "gemini" }), "gemini");
 assert.equal(providerOf({}), "gemini", "older settings without the field mean Gemini");
 assert.equal(providerOf(null), "gemini");
-assert.deepEqual(Object.keys(PROVIDER_LABELS), ["gemini", "local"]);
+assert.deepEqual(Object.keys(PROVIDER_LABELS), ["gemini", "local", "equipo"]);
+assert.equal(providerOf({ ai_provider: "equipo" }), "equipo", "the team's fine-tuned model");
+assert.equal(providerOf({ ai_provider: "openai" }), "gemini", "unknown values fall back to the default");
 
 // --- Status line from what the server reports ---
 const providers = [
@@ -32,8 +34,10 @@ assert.equal(initialChoice(null, { ai_provider: "local" }), "local", "no choice 
 assert.equal(initialChoice("gemini", { ai_provider: "local" }), "gemini", "the member's last choice wins");
 assert.equal(initialChoice("otra", { ai_provider: "gemini" }), "gemini", "a corrupted stored value is ignored");
 assert.equal(choiceStorageKey("abc"), "uml:ai-choice:abc");
-assert.deepEqual(choiceOptions(providers).map((o) => [o.id, o.label, o.available]), [["gemini", "Integrada (Gemini)", true], ["local", "Local (Ollama) · no disponible", false]]);
-assert.deepEqual(choiceOptions([]).map((o) => o.label), ["Integrada (Gemini)", "Local (Ollama)"], "unknown status: no warning");
+assert.deepEqual(choiceOptions(providers).map((o) => [o.id, o.label, o.available]), [["gemini", "Integrada (Gemini)", true], ["local", "Local (Ollama) · no disponible", false], ["equipo", "Modelo propio (Gemma)", true]]);
+assert.deepEqual(choiceOptions([]).map((o) => o.label), ["Integrada (Gemini)", "Local (Ollama)", "Modelo propio (Gemma)"], "unknown status: no warning");
+assert.equal(initialChoice("equipo", { ai_provider: "gemini" }), "equipo");
+assert.equal(requestedTag({ author_kind: "user", ai_provider: "equipo" }), "para el modelo propio");
 assert.equal(requestedTag({ author_kind: "user", ai_provider: "local" }), "para IA local");
 assert.equal(requestedTag({ author_kind: "user", ai_provider: "gemini" }), "para IA integrada");
 assert.equal(requestedTag({ author_kind: "user", ai_provider: null }), null);
@@ -43,7 +47,7 @@ assert.equal(requestedTag({ author_kind: "ai", ai_provider: "local" }), null);
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const hook = read("../src/features/chat/useAiSettings.js"), settings = read("../src/features/chat/AiSettings.jsx");
 assert.match(hook, /request\("\/ai\/providers"\)/);
-assert.match(hook, /ai_provider: event\.ai_provider === "local" \? "local" : "gemini"/, "the provider follows the ai.settings event");
+assert.match(hook, /ai_provider: providerOf\(event\)/, "the provider follows the ai.settings event");
 assert.match(settings, /type="radio" name="ai-provider"/);
 assert.match(settings, /onChange\(\{ ai_provider: id \}\)/);
 assert.match(read("../src/features/chat/ChatPanel.jsx"), /modelTag\(message\) && <span className="board-chat-ai-model"/);

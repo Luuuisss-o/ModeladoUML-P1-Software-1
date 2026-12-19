@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity() {
     private val channel = "uap/model_picker"
     private val ttsChannel = "uap/text_to_speech"
     private var pendingResult: MethodChannel.Result? = null
+    private var pendingImage: MethodChannel.Result? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
 
@@ -29,6 +30,15 @@ class MainActivity : FlutterActivity() {
                             type = "application/octet-stream"
                             addCategory(Intent.CATEGORY_OPENABLE)
                         }, 42)
+                    }
+                    "pickImage" -> {
+                        // Photo of a UML diagram for the import: the system picker (gallery, files, camera apps).
+                        pendingImage = result
+                        startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "image/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/jpeg", "image/png", "image/webp"))
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                        }, 43)
                     }
                     "copyBundledModel" -> {
                         try {
@@ -78,6 +88,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 43) {
+            val image = pendingImage ?: return
+            pendingImage = null
+            if (resultCode != RESULT_OK || data?.data == null) { image.success(null); return }
+            try { image.success(copyImage(data.data!!)) } catch (error: Exception) { image.error("IMAGE_COPY_FAILED", error.message, null) }
+            return
+        }
         if (requestCode != 42) return
         val result = pendingResult ?: return
         pendingResult = null
@@ -117,6 +134,18 @@ class MainActivity : FlutterActivity() {
             "The model exceeds the 8 GB limit."
         }
         return target.absolutePath
+    }
+
+    private fun copyImage(uri: Uri): Map<String, String> {
+        val mime = contentResolver.getType(uri) ?: "image/jpeg"
+        require(mime in setOf("image/jpeg", "image/png", "image/webp")) { "Formato de imagen no compatible: use JPG, PNG o WEBP." }
+        val target = File(cacheDir, "diagram-photo." + mime.substringAfter('/'))
+        contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "No se pudo abrir la imagen." }
+            FileOutputStream(target).use { output -> input.copyTo(output) }
+        }
+        require(target.length() in 1..(10L * 1024 * 1024)) { "La imagen está vacía o supera los 10 MB." }
+        return mapOf("path" to target.absolutePath, "mime" to mime)
     }
 
     private fun copyBundledModel(): String {

@@ -16,7 +16,7 @@ class LLMError(Exception):
     pass
 
 
-AI_PROVIDERS = ("gemini", "local")  # cloud Gemini, or the team's own self-hosted model
+AI_PROVIDERS = ("gemini", "local", "equipo")  # cloud Gemini, a general model on the team's server, or the team's fine-tuned model
 
 
 class LLMProvider(Protocol):
@@ -106,6 +106,9 @@ def get_llm(provider=None) -> LLMProvider | None:
     """The diagram's provider (or the configured default), or None when it cannot be built: callers then fall back to the rule-based parser.
     A diagram set to the local AI never falls back to Gemini, so its content is not sent to a public API without the team deciding so."""
     provider = provider if provider in AI_PROVIDERS else settings.LLM_PROVIDER
+    if provider == "equipo":
+        from .team_model import TeamModelLLM
+        return TeamModelLLM() if settings.OLLAMA_URL else None
     if provider == "local":
         return OllamaLLM() if settings.OLLAMA_URL else None
     if provider == "gemini" and settings.GEMINI_API_KEY:
@@ -121,11 +124,14 @@ def providers_status(now=None):
     """What the settings panel shows: each provider, its model and whether it can answer now (cached a few seconds)."""
     now = time.monotonic() if now is None else now
     if _status_cache["value"] is not None and now - _status_cache["at"] < 15: return _status_cache["value"]
+    from .team_model import TeamModelLLM
     local_ok, local_detail = OllamaLLM().status() if settings.OLLAMA_URL else (False, "OLLAMA_URL no está configurada")
+    team_ok, team_detail = TeamModelLLM().status() if settings.OLLAMA_URL else (False, "OLLAMA_URL no está configurada")
     value = [
         {"id": "gemini", "label": "Gemini (nube)", "model": GEMINI_MODEL, "available": bool(settings.GEMINI_API_KEY),
          "detail": "Lista" if settings.GEMINI_API_KEY else "Falta GEMINI_API_KEY en el servidor"},
         {"id": "local", "label": "IA local (Ollama)", "model": settings.OLLAMA_MODEL, "available": local_ok, "detail": local_detail},
+        {"id": "equipo", "label": "Modelo propio (Gemma entrenado)", "model": settings.TEAM_MODEL_NAME, "available": team_ok, "detail": team_detail},
     ]
     _status_cache.update(at=now, value=value)
     return value

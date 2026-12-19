@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     OLLAMA_URL: str = "http://ollama:11434"
     OLLAMA_MODEL: str = "qwen2.5:3b"
     OLLAMA_TIMEOUT_MS: int = 180000  # CPU inference of a 3B model can take a minute on a laptop
+    # The team's own fine-tuned model (Gemma 3 1B + LoRA, GGUF), imported into the same Ollama under this name by `ollama-import`.
+    TEAM_MODEL_NAME: str = "uml-equipo"
+    TEAM_MODEL_PATH: str = "/team-model/assistant.gguf"  # the same file, served to the phones (GET /models/assistant)
 
     class Config:
         env_file = ".env"

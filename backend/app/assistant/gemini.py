@@ -19,7 +19,7 @@ COMMAND_SCHEMA = {
         "action": {"type": "STRING", "enum": [
             "create_class", "rename_class", "delete_class", "add_attribute",
             "add_method", "create_relation", "change_relation_type", "delete_relation",
-            "update_attribute", "update_method",
+            "update_attribute", "update_method", "update_relation",
         ]},
         "class_id": {"type": "STRING", "nullable": True},
         "class_name": {"type": "STRING", "nullable": True},
@@ -35,6 +35,10 @@ COMMAND_SCHEMA = {
         "target_class_name": {"type": "STRING", "nullable": True},
         "relation_id": {"type": "STRING", "nullable": True},
         "relation_type": {"type": "STRING", "nullable": True},
+        # Multiplicities as the models naturally read them (each source has N targets). The editor stores the UML convention
+        # (source_multiplicity sits at the source end), so _validate_command swaps them: target_multiplicity = cada_origen_tiene.
+        "cada_origen_tiene": {"type": "STRING", "nullable": True},
+        "cada_destino_tiene": {"type": "STRING", "nullable": True},
         "requires_confirmation": {"type": "BOOLEAN"},
     },
     "required": ["action"],
@@ -79,6 +83,10 @@ class GeminiProvider:
             raise GeminiProviderError
         normalized = dict(payload)
         action = normalized.get("action")
+        for natural, stored in (("cada_origen_tiene", "target_multiplicity"), ("cada_destino_tiene", "source_multiplicity")):
+            if natural in normalized:
+                value = normalized.pop(natural)
+                if value not in (None, "") and not normalized.get(stored): normalized[stored] = value
         try:
             if action in {"rename_class", "delete_class", "add_attribute", "add_method", "update_attribute", "update_method"} and normalized.get("class_name"):
                 target = resolve_class_reference(normalized["class_name"], classes)
@@ -90,12 +98,21 @@ class GeminiProvider:
                 ("source_class_id", "source_class_name"),
                 ("target_class_id", "target_class_name"),
             ):
-                if action == "create_relation" and normalized.get(name_field):
+                if action in ("create_relation", "update_relation") and normalized.get(name_field):
                     target = resolve_class_reference(normalized[name_field], classes)
                     if normalized.get(id_field) and str(target.id) != str(normalized[id_field]):
                         raise ValueError
                     normalized[id_field] = str(target.id)
                 normalized.pop(name_field, None)
+            if action in ("create_relation", "update_relation") and not normalized.get("relation_id") and normalized.get("source_class_id") and normalized.get("target_class_id"):
+                # A relation between these two classes already exists: correct it (type, multiplicities, direction) instead of duplicating it.
+                # This is also how a cardinality fix arrives from models that express it as delete + create.
+                pair = {str(normalized["source_class_id"]), str(normalized["target_class_id"])}
+                existing = next((r for r in relations if {str(r.source_id), str(r.target_id)} == pair), None)
+                if existing is not None:
+                    normalized["action"], normalized["relation_id"] = "update_relation", str(existing.id)
+                elif action == "update_relation":
+                    raise ValueError("No hay una relación entre esas clases para corregir")
             command = AssistantCommand.model_validate(normalized)
         except Exception as exc:
             raise GeminiProviderError from exc
