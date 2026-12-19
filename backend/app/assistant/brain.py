@@ -504,7 +504,9 @@ async def _answer(db, requester, diagram, trigger, may_edit, read_only=False, me
     trigger_channel = trigger.get("channel", "diseno") if isinstance(trigger, dict) else trigger.channel
     request = strip_mention(trigger_content)
     requester_name = requester.get("name") if isinstance(requester, dict) else requester.name
-    provider = diagram.get("ai_provider") if isinstance(diagram, dict) else getattr(diagram, "ai_provider", None)
+    # The AI the member chose for this message, else the diagram's default (each member picks it next to "Enviar").
+    asked = trigger.get("ai_provider") if isinstance(trigger, dict) else getattr(trigger, "ai_provider", None)
+    provider = asked or (diagram.get("ai_provider") if isinstance(diagram, dict) else getattr(diagram, "ai_provider", None))
     llm = get_llm(provider); result = None
     if llm:
         hints = LOCAL_HINTS if getattr(llm, "provider", None) == "local" else ""

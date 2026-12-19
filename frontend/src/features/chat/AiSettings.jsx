@@ -10,7 +10,7 @@ export function AiSettings({ settings, canManage, saving, error, onChange, provi
     <summary>Ajustes de la IA · {PROVIDER_LABELS[current]}{(status || provider.available === false) && <span className="board-chat-ai-flag"> · limitada</span>}</summary>
     {providerLine}
     <fieldset className="board-chat-ai-providers" disabled={saving || !settings.ai_enabled}>
-      <legend>Modelo que responde</legend>
+      <legend>IA por defecto del diagrama</legend>
       {Object.keys(PROVIDER_LABELS).map((id) => { const info = providers.find((item) => item.id === id); return <label key={id} title={PROVIDER_HELP[id]}>
         <input type="radio" name="ai-provider" value={id} checked={current === id} onChange={() => onChange({ ai_provider: id })} />
         <span><b>{PROVIDER_LABELS[id]}</b>{info && <small>{info.model} · {info.available ? "lista" : info.detail}</small>}</span>

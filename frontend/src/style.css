@@ -1378,6 +1378,8 @@ select:focus {
 .board-chat-form textarea { width: 100%; resize: none; box-sizing: border-box; }
 .board-chat-replying { margin: 0; font-size: .78rem; color: var(--text-secondary); overflow-wrap: anywhere; }
 .board-chat-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.board-chat-ai-choice { display: flex; align-items: center; gap: 6px; margin-right: auto; font-size: 0.78rem; color: var(--muted); }
+.board-chat-ai-choice select { width: auto; max-width: 190px; padding: 4px 6px; font-size: 0.8rem; }
 @media (max-width: 560px) {
   .board-chat-overlay { right: 8px; bottom: 60px; }
   .board-chat-panel { width: calc(100vw - 16px); height: calc(100vh - 130px); }

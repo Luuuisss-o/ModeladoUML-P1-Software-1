@@ -133,14 +133,20 @@ El backend generado se ejecuta desde la carpeta `generated-spring-backend` del Z
 
 ### IA del equipo: Gemini o IA local
 
-La IA del chat (canales Diseño, Desarrollo y Test) puede responder con dos modelos. El propietario elige cuál en **Chat → Ajustes de la IA → Modelo que responde**; el cambio llega a todos en tiempo real y queda en la actividad del diagrama:
+La IA del chat (canales Diseño, Desarrollo y Test) puede responder con dos modelos:
 
-- **Gemini (nube)**: modelo de Google. Necesita `GEMINI_API_KEY` en el `.env` del servidor.
-- **IA local (Ollama)**: un modelo propio (por defecto `qwen2.5:3b`) servido por Ollama en un servidor del equipo. El diagrama y el chat no salen de ese servidor: no se usa ninguna API pública de IA.
+- **Integrada (Gemini)**: modelo de Google en la nube. Necesita `GEMINI_API_KEY` en el `.env` del servidor.
+- **Local (Ollama)**: un modelo propio (por defecto `qwen2.5:3b`) servido por Ollama en un servidor del equipo. El diagrama y el chat no salen de ese servidor: no se usa ninguna API pública de IA.
 
-Las dos IA trabajan igual: ven el mismo diagrama, el chat reciente y la actividad; todos los miembros leen las preguntas y respuestas; los cambios quedan como propuesta hasta que alguien del equipo los acepte. Cada respuesta muestra qué modelo la escribió (por ejemplo `IA local · qwen2.5:3b`). Debajo del selector se indica si cada modelo está **lista** o por qué no (servidor apagado o modelo sin descargar).
+**Cada miembro elige, en cada pedido, qué IA le responde**: junto al botón **Enviar** está el selector **IA** con *Integrada (Gemini)* y *Local (Ollama)*; si una no está disponible aparece como "no disponible". La elección se recuerda en el navegador para ese diagrama. El pedido muestra a todos a qué IA se le hizo ("para IA local" / "para IA integrada") y la respuesta, qué modelo la escribió. En la misma conversación se puede, por ejemplo, pedir una revisión a la IA local y un cambio a la integrada.
 
-Si el diagrama usa la IA local y su servidor no responde, la IA lo avisa en el chat y entiende solo comandos simples (crear clases, agregar atributos…); nunca pasa en silencio a Gemini.
+Mientras alguien no elija, se usa la **IA por defecto del diagrama**, que el propietario define en **Chat → Ajustes de la IA**; el cambio llega a todos en tiempo real y queda en la actividad. El botón *Resumir* de la tarjeta de novedades usa siempre la IA por defecto.
+
+Con cualquiera de las dos se puede pedir cambios ("@ia creá la clase Pago con monto y fecha"), pedir recomendaciones o una revisión ("@ia qué le falta a Venta?"), explicaciones de UML o un resumen de lo ocurrido. Los cambios quedan como propuesta hasta que alguien del equipo los acepte; si el propietario desactiva "Los cambios de la IA requieren la aprobación del equipo", la IA los aplica directamente.
+
+Las dos IA trabajan igual: ven el mismo diagrama, el chat reciente y la actividad, y todos los miembros leen las preguntas y respuestas. En **Ajustes de la IA** se indica si cada modelo está **lista** o por qué no (servidor apagado o modelo sin descargar).
+
+Si se le pide algo a la IA local y su servidor no responde, la IA lo avisa en el chat y entiende solo comandos simples (crear clases, agregar atributos…); nunca pasa en silencio a Gemini: para usar Gemini hay que elegirla en el selector.
 
 Para levantarla, el `docker compose --env-file .env up --build` habitual incluye los servicios `ollama` y `ollama-pull`: la primera vez se descarga el modelo (unos 2 GB) en el volumen `ollama_models`. En una laptop sin GPU dedicada el modelo corre en el procesador: cada respuesta tarda entre 20 segundos y un minuto, y la primera después de arrancar algo más porque carga el modelo en memoria. Para que corra en un servidor propio en la nube, vea `docs/deployment.md` (sección *Local AI*).
 
