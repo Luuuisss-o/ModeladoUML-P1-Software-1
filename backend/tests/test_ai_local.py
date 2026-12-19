@@ -96,7 +96,7 @@ def test_providers_status_lists_both_and_is_cached(monkeypatch):
 
 # ---- brain and chat ----
 
-def turn(store, monkeypatch, provider, model_reply):
+def turn(store, monkeypatch, provider, model_reply, asked=None):
     events, seen = [], []
     store.diagrams.documents[0]["ai_provider"] = provider
     systems = []
@@ -109,7 +109,7 @@ def turn(store, monkeypatch, provider, model_reply):
     async def publish(did, event, payload): events.append((event, payload))
     monkeypatch.setattr(mongo_routes.legacy, "publish", publish)
     trigger = {"id": "8b0e2f6e-0000-4000-8000-000000000001", "diagram_id": DIAGRAM_ID, "channel": "diseno", "content": "@ia hola",
-               "created_at": utc_now(), "author_kind": "user", "author_user_id": 7}
+               "created_at": utc_now(), "author_kind": "user", "author_user_id": 7, "ai_provider": asked}
     store.chat_messages.insert_one(trigger)
     asyncio.run(brain._handle_mongo_turn(store, DIAGRAM_ID, trigger["id"], 7))
     reply = next(m for m in store.chat_messages.documents if m.get("author_kind") == "ai")
@@ -190,3 +190,37 @@ def test_a_local_edit_with_actions_becomes_a_proposal_for_the_team(monkeypatch):
     reply, _, _ = turn(store, monkeypatch, "local", {"intent": "edit", "reply": "Propongo agregar telefono a Customer.", "actions": [action], "endpoints": []})
     (proposal,) = [p for p in store.ai_proposals.documents if p["status"] == "pending"]
     assert proposal["actions"] == [action] and "Propuesta pendiente de aprobación" in reply["content"]
+
+
+# ---- choice per message ----
+
+def test_the_member_choice_for_one_message_wins_over_the_diagram_default(monkeypatch):
+    store, _ = make_store()
+    reply, seen, _ = turn(store, monkeypatch, "gemini", {"intent": "chat", "reply": "Hola desde la IA local", "actions": []}, asked="local")
+    assert seen == ["local"], "the diagram says Gemini, but this member asked the local AI"
+    store, _ = make_store()
+    _, seen, _ = turn(store, monkeypatch, "local", {"intent": "chat", "reply": "ok", "actions": []}, asked="gemini")
+    assert seen == ["gemini"]
+    store, _ = make_store()
+    _, seen, _ = turn(store, monkeypatch, "local", {"intent": "chat", "reply": "ok", "actions": []}, asked=None)
+    assert seen == ["local"], "no choice: the diagram default"
+
+
+def post(store, monkeypatch, content, **fields):
+    async def publish(diagram_id, event): pass
+    monkeypatch.setattr(collaboration, "publish", publish)
+    tasks = SimpleNamespace(added=[], add_task=lambda *args: tasks.added.append(args))
+    body = mongo_routes.ChatBody(content=content, **fields)
+    return asyncio.run(mongo_routes.mongo_post_chat(DIAGRAM_ID, body, tasks, store, OWNER)), tasks.added
+
+
+def test_the_chosen_ai_is_stored_on_the_request_and_shown_to_everyone(monkeypatch):
+    store, _ = make_store()
+    saved, tasks = post(store, monkeypatch, "@ia revisá el diagrama", ai_provider="local")
+    assert saved["ai_provider"] == "local" and len(tasks) == 1
+    assert store.chat_messages.find_one({"id": saved["id"]})["ai_provider"] == "local"
+    plain, tasks = post(store, monkeypatch, "hola equipo", ai_provider="local")
+    assert plain["ai_provider"] is None and tasks == [], "a message that does not invoke the AI asks no AI"
+    default, _ = post(store, monkeypatch, "@ia hola")
+    assert default["ai_provider"] is None, "no choice sent: the diagram default answers"
+    with pytest.raises(ValidationError): mongo_routes.ChatBody(content="@ia x", ai_provider="openai")

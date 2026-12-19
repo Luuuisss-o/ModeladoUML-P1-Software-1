@@ -159,6 +159,14 @@ class ChatBody(BaseModel):
     reply_to_id: uuid.UUID | None = None
     ai_read_only: bool = False
     channel: str = "diseno"
+    ai_provider: str | None = None  # which AI answers THIS request ("gemini" | "local"); None = the diagram's default
+
+    @field_validator("ai_provider")
+    @classmethod
+    def known_provider(cls, value):
+        from .assistant.llm import AI_PROVIDERS
+        if value is not None and value not in AI_PROVIDERS: raise ValueError("Proveedor de IA no válido: use gemini o local")
+        return value
 
 
 class SettingsBody(BaseModel):
@@ -993,7 +1001,7 @@ def _chat_json(store, message):
     author = store.user_by_id(message["author_user_id"]) if message.get("author_user_id") is not None else None
     return {"id": message["id"], "diagram_id": message["diagram_id"], "author_user_id": message.get("author_user_id"),
             "author_name": author["name"] if author else None, "author_kind": message["author_kind"], "content": message["content"],
-            "reply_to_id": message.get("reply_to_id"), "channel": message["channel"], "created_at": iso_utc(message["created_at"]), "ai_model": message.get("ai_model"),
+            "reply_to_id": message.get("reply_to_id"), "channel": message["channel"], "created_at": iso_utc(message["created_at"]), "ai_model": message.get("ai_model"), "ai_provider": message.get("ai_provider"),
             "image": {"id": message["image"]["id"], "name": message["image"].get("name")} if message.get("image") else None}
 
 
@@ -1017,7 +1025,8 @@ async def mongo_post_chat(diagram_id: uuid.UUID, body: ChatBody, background: Bac
     if body.reply_to_id and not parent: raise HTTPException(404, "Mensaje a responder no encontrado")
     invoke_ai = legacy.brain.is_invocation(content, bool(parent and parent["author_kind"] == "ai"))
     message = {"id": stable_uuid(), "diagram_id": d["id"], "author_user_id": user["id"], "author_kind": "user", "content": content,
-               "reply_to_id": str(body.reply_to_id) if body.reply_to_id else None, "channel": body.channel, "created_at": utc_now()}
+               "reply_to_id": str(body.reply_to_id) if body.reply_to_id else None, "channel": body.channel, "created_at": utc_now(),
+               "ai_provider": body.ai_provider if invoke_ai else None}  # stored so everyone sees which AI was asked
     store.chat_messages.insert_one(message); payload = _chat_json(store, message)
     await _event(d["id"], "chat.message", message=payload)
     if invoke_ai:

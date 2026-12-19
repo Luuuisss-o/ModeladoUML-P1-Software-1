@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiSettings } from "./AiSettings.jsx";
-import { modelTag } from "./ai-provider.js";
+import { choiceOptions, choiceStorageKey, initialChoice, modelTag, requestedTag } from "./ai-provider.js";
 import { EndpointList } from "./EndpointList.jsx";
 import { ProposalList } from "./ProposalList.jsx";
 import { TestPanel } from "./TestPanel.jsx";
@@ -20,6 +20,10 @@ function MenuIcon() {
 // Docked side panel (like a browser's AI sidebar): one fixed chat per area of the project, all collaborative and answered by the same AI.
 export function ChatPanel({ diagramId, channel, onChannel, unreadByChannel = {}, endpoints = null, proposals = null, tests = null, messages, loading, hasMore, error, sending, thinking = [], aiSettings = null, currentUserId, onSend, onLoadOlder, onDismissError, onClose, canImportPhoto = false, onImportPhoto }) {
   const [drafts, setDrafts] = useState({}), [replyTo, setReplyTo] = useState(null), [menuOpen, setMenuOpen] = useState(false);
+  // Which AI answers the requests this member sends: their last choice for this diagram, or the diagram default until they choose.
+  const [storedChoice, setStoredChoice] = useState(() => { try { return localStorage.getItem(choiceStorageKey(diagramId)); } catch { return null; } });
+  const aiChoice = initialChoice(storedChoice, aiSettings?.settings);
+  const chooseAi = (value) => { setStoredChoice(value); try { localStorage.setItem(choiceStorageKey(diagramId), value); } catch { /* private mode: keep it for this session */ } };
   const listRef = useRef(null), inputRef = useRef(null), followBottom = useRef(true);
   const current = channelOf(channel), draft = drafts[current.id] || "", setDraft = (value) => setDrafts((all) => ({ ...all, [current.id]: value }));
   const thinkingText = thinkingLabel(thinking, current.id);
@@ -35,7 +39,7 @@ export function ChatPanel({ diagramId, channel, onChannel, unreadByChannel = {},
   };
   const submit = async () => {
     if (!canSend(draft) || sending) return;
-    if (await onSend(draft.trim(), replyTo?.id ?? null)) { setDraft(""); setReplyTo(null); followBottom.current = true; inputRef.current?.focus(); }
+    if (await onSend(draft.trim(), replyTo?.id ?? null, undefined, aiSettings ? aiChoice : null)) { setDraft(""); setReplyTo(null); followBottom.current = true; inputRef.current?.focus(); }
   };
   const choose = (id) => { onChannel(id); setMenuOpen(false); };
   const onKeyDown = (event) => {
@@ -69,7 +73,7 @@ export function ChatPanel({ diagramId, channel, onChannel, unreadByChannel = {},
         {messages.map((message) => {
           const own = isOwnMessage(message, currentUserId), quote = replyPreview(message, messages);
           return <li key={message.id} className={`board-chat-message${own ? " own" : ""}${message.author_kind === "ai" ? " ai" : ""}`}>
-            <div className="board-chat-meta"><b>{own ? "Usted" : authorLabel(message)}{message.author_kind === "ai" && <span className="board-chat-ai-tag">asistente</span>}{modelTag(message) && <span className="board-chat-ai-model" title="Modelo que escribió esta respuesta">{modelTag(message)}</span>}</b><time dateTime={message.created_at}>{formatChatTime(message.created_at)}</time></div>
+            <div className="board-chat-meta"><b>{own ? "Usted" : authorLabel(message)}{message.author_kind === "ai" && <span className="board-chat-ai-tag">asistente</span>}{modelTag(message) && <span className="board-chat-ai-model" title="Modelo que escribió esta respuesta">{modelTag(message)}</span>}{requestedTag(message) && <span className="board-chat-ai-model" title="IA a la que se le hizo este pedido">{requestedTag(message)}</span>}</b><time dateTime={message.created_at}>{formatChatTime(message.created_at)}</time></div>
             {quote && <blockquote className="board-chat-quote"><b>{quote.author}</b> {quote.text}</blockquote>}
             {message.image && diagramId && <ChatImage diagramId={diagramId} image={message.image} />}
             {message.author_kind === "ai" ? <AiMessageBody content={message.content} /> : <p>{message.content}</p>}
@@ -88,7 +92,11 @@ export function ChatPanel({ diagramId, channel, onChannel, unreadByChannel = {},
         {replyTo && <p className="board-chat-replying">Respondiendo a <b>{authorLabel(replyTo)}</b>: {clipText(replyTo.content, 60)} <button type="button" className="ghost" onClick={() => setReplyTo(null)} aria-label="Cancelar respuesta">Quitar</button></p>}
         <textarea ref={inputRef} value={draft} onChange={(event) => setDraft(event.target.value)} rows={2} maxLength={CHAT_MAX_LENGTH} placeholder={current.placeholder} aria-label="Mensaje" />
         {mentionOpen(draft) && <button type="button" className="board-chat-mention" onMouseDown={(event) => event.preventDefault()} onClick={() => { setDraft(applyMention(draft)); inputRef.current?.focus(); }}><b>@ia</b> Pedirle algo a la IA <small>(Tab)</small></button>}
-        <div className="board-chat-actions">{nearLimit && <small className="muted">{draft.length}/{CHAT_MAX_LENGTH}</small>}<button type="submit" disabled={!canSend(draft) || sending}>{sending ? "Enviando..." : "Enviar"}</button></div>
+        <div className="board-chat-actions">{nearLimit && <small className="muted">{draft.length}/{CHAT_MAX_LENGTH}</small>}
+          {aiSettings?.settings?.ai_enabled !== false && aiSettings && <label className="board-chat-ai-choice" title="Qué IA responde los pedidos con @ia que envíes">IA
+            <select aria-label="IA que responde tus pedidos" value={aiChoice} onChange={(event) => chooseAi(event.target.value)}>{choiceOptions(aiSettings.providers).map((option) => <option key={option.id} value={option.id} title={option.title}>{option.label}</option>)}</select>
+          </label>}
+          <button type="submit" disabled={!canSend(draft) || sending}>{sending ? "Enviando..." : "Enviar"}</button></div>
       </form>
     </>}
   </section>;

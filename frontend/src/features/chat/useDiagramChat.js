@@ -39,9 +39,9 @@ export function useDiagramChat({ diagramId, currentUserId, subscribe, open }) {
       patchChat(id, (chat) => ({ messages: mergeMessages(chat.messages, page), hasMore: page.length === CHAT_PAGE_SIZE }));
     } catch (e) { setError(e.message); }
   }, [diagramId, patchChat]);
-  const send = useCallback(async (content, replyToId = null, target = channelRef.current) => {
+  const send = useCallback(async (content, replyToId = null, target = channelRef.current, aiProvider = null) => {
     setSending(true); setError("");
-    try { const saved = await request(`/diagrams/${diagramId}/chat`, json("POST", { content, reply_to_id: replyToId, channel: target })); patchChat(target, (chat) => ({ messages: mergeMessages(chat.messages, [saved]) })); return true; }
+    try { const saved = await request(`/diagrams/${diagramId}/chat`, json("POST", { content, reply_to_id: replyToId, channel: target ?? channelRef.current, ai_provider: aiProvider })); patchChat(target, (chat) => ({ messages: mergeMessages(chat.messages, [saved]) })); return true; }
     catch (e) { setError(e.message); return false; }
     finally { setSending(false); }
   }, [diagramId, patchChat]);
