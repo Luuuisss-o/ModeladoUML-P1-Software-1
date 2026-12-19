@@ -1618,3 +1618,47 @@ select:focus {
 .requirements-links label { display: flex; gap: 6px; align-items: center; font-size: 0.85rem; }
 .requirements-actions { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
 .requirements-actions > span { flex: 1; }
+
+/* Design timeline: replay, compare and restore versions. Reuses the estimation/requirements modal layout. */
+.timeline-modal { width: min(1100px, 100%); }
+.timeline-controls { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; }
+.timeline-controls input[type="range"] { flex: 1; width: auto; }
+.timeline-position { font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 0.85rem; min-width: 64px; text-align: right; }
+.timeline-step { border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+.timeline-step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.timeline-step ul { margin: 0 0 8px; padding-left: 18px; color: var(--text-secondary); font-size: 0.88rem; }
+.timeline-legend { display: flex; gap: 12px; margin: 4px 0 8px; font-size: 0.8rem; }
+.timeline-legend span { font-weight: 600; }
+.timeline-legend .added { color: #2e9d5b; } .timeline-legend .changed { color: #d49a1f; } .timeline-legend .removed { color: var(--danger); }
+.timeline-drawing { max-height: 520px; overflow: auto; background: #ffffff; border-radius: 6px; border: 1px solid var(--line); }
+.timeline-drawing img { display: block; max-width: none; }
+.timeline-compare-pick { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; margin-bottom: 12px; }
+
+/* Design branches: list, merge screen with conflicts, banner on a branch's board. */
+.branches-modal { width: min(1100px, 100%); }
+.branches-new { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end; margin: 12px 0 16px; }
+.branches-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.branches-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.branches-list li > div { display: grid; gap: 2px; flex: 1; }
+.branches-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.branches-changes { margin: 0 0 8px; padding-left: 18px; color: var(--text-secondary); font-size: 0.86rem; }
+.branches-conflicts { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.branches-conflicts li { padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line)); border-radius: 6px; }
+.branches-conflicts li p { margin: 0 0 6px; font-size: 0.88rem; }
+.branches-conflicts [role="radiogroup"] { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.branches-conflicts label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+.branches-conflicts label.chosen { border-color: var(--accent); }
+.branches-conflicts input[type="radio"] { width: auto; flex: none; }
+.branch-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.branch-banner span { flex: 1; min-width: 200px; }
+
+/* Reverse engineering: upload a Java project and review the proposed classes. */
+.reverse-modal { width: min(900px, 100%); }
+.reverse-upload { display: flex; gap: 10px; align-items: center; margin: 12px 0; }
+.reverse-upload input[type="file"] { flex: 1; }
+.reverse-classes { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.reverse-classes li { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.reverse-classes label { display: flex; align-items: center; gap: 8px; }
+.reverse-classes input[type="checkbox"] { width: auto; flex: none; }
+.reverse-classes small { font-size: 0.78rem; overflow-wrap: anywhere; }
+

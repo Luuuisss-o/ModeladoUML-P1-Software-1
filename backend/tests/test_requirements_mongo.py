@@ -134,7 +134,7 @@ def test_deleting_the_diagram_deletes_its_requirements(env, monkeypatch):
     create(env); create(env, title="Otro")
     monkeypatch.setattr(mongo_routes, "_drop_photos", lambda _id: None)
     deleted = []
-    for name in ("chat_messages", "activity", "visits", "deployments", "endpoint_specs", "ai_proposals", "test_runs", "requirements"):
+    for name in ("chat_messages", "activity", "visits", "deployments", "endpoint_specs", "ai_proposals", "test_runs", "requirements", "diagram_versions"):
         monkeypatch.setattr(getattr(env.store, name), "delete_many", lambda query, name=name: deleted.append((name, query)), raising=False)
     monkeypatch.setattr(env.store.diagrams, "delete_one", lambda query: None)
     mongo_routes.mongo_delete_diagram(DIAGRAM_ID, env.store, OWNER)

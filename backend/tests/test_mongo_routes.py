@@ -14,6 +14,19 @@ from app import mongo_routes
 from app.mongo_store import MongoStore, endpoint_spec_to_document
 
 
+def _path(document, key):
+    """Value at a dotted path like MongoDB: "branch.of", or "classes.id" (a list of the ids of every class)."""
+    current = document
+    for part in key.split("."):
+        if isinstance(current, list): current = [item.get(part) for item in current if isinstance(item, dict)]
+        elif isinstance(current, dict): current = current.get(part)
+        else: return None
+    return current
+
+
+def _equals(current, value): return value in current if isinstance(current, list) and not isinstance(value, list) else current == value
+
+
 class MemoryCollection:
     def __init__(self, documents=()):
         self.documents = list(documents)
@@ -68,14 +81,16 @@ class MemoryCollection:
                 if key == "$or":
                     if not any(matches(document, option) for option in value): return False
                 elif isinstance(value, dict):
-                    current = document.get(key)
+                    current = _path(document, key)
                     if "$lte" in value and not (current is not None and current <= value["$lte"]): return False
                     if "$gt" in value and not (current is not None and current > value["$gt"]): return False
                     if "$ne" in value and current == value["$ne"]: return False
-                elif document.get(key) != value:
+                elif not _equals(_path(document, key), value):
                     return False
             return True
         return MemoryCursor([document for document in self.documents if matches(document, query)])
+
+    def count_documents(self, query): return len(self.find(query))
 
     def update_one(self, query, update, **_kwargs):
         document = self.find_one(query)

@@ -133,7 +133,8 @@ def diagram_to_document(diagram: Any) -> dict[str, Any]:
         "ai_enabled": bool(_read(diagram, "ai_enabled", True)),
         "ai_can_edit": bool(_read(diagram, "ai_can_edit", True)),
         "ai_requires_approval": bool(_read(diagram, "ai_requires_approval", True)),
-        "ai_provider": _read(diagram, "ai_provider", None),  # "gemini" | "local"; None = the server default (LLM_PROVIDER)
+        "ai_provider": _read(diagram, "ai_provider", None),  # "gemini" | "local" | "equipo"; None = the server default (LLM_PROVIDER)
+        "branch": _read(diagram, "branch", None),  # design branch metadata (of, name, base snapshot, id map), None for a main diagram
         "updated_at": _value(_read(diagram, "updated_at")) or utc_now(),
         "classes": classes,
         "relations": [{
@@ -215,6 +216,10 @@ class MongoStore:
         return self.database["ai_proposals"]
 
     @property
+    def diagram_versions(self):
+        return self.database["diagram_versions"]
+
+    @property
     def requirements(self):
         return self.database["requirements"]
 
@@ -243,6 +248,7 @@ class MongoStore:
         self.diagrams.create_index([("id", ASCENDING)], unique=True, name="uq_diagrams_id")
         self.diagrams.create_index([("owner_id", ASCENDING), ("updated_at", -1)], name="ix_diagrams_owner_updated")
         self.diagrams.create_index([("members.user_id", ASCENDING), ("updated_at", -1)], name="ix_diagrams_member_updated")
+        self.diagrams.create_index([("branch.of", ASCENDING)], name="ix_diagrams_branch_of", sparse=True)
         self.chat_messages.create_index([("id", ASCENDING)], unique=True, name="uq_chat_id")
         self.chat_messages.create_index([("diagram_id", ASCENDING), ("channel", ASCENDING), ("created_at", DESCENDING), ("id", DESCENDING)], name="ix_chat_diagram_channel_page")
         self.activity.create_index([("id", ASCENDING)], unique=True, name="uq_activity_id")
@@ -254,6 +260,8 @@ class MongoStore:
         self.endpoint_specs.create_index([("diagram_id", ASCENDING), ("created_at", ASCENDING), ("name", ASCENDING)], name="ix_endpoint_specs_diagram_created")
         self.ai_proposals.create_index([("id", ASCENDING)], unique=True, name="uq_ai_proposals_id")
         self.ai_proposals.create_index([("diagram_id", ASCENDING), ("status", ASCENDING), ("created_at", ASCENDING)], name="ix_ai_proposals_diagram_status")
+        self.diagram_versions.create_index([("id", ASCENDING)], unique=True, name="uq_diagram_versions_id")
+        self.diagram_versions.create_index([("diagram_id", ASCENDING), ("number", ASCENDING)], unique=True, name="uq_diagram_version_number")
         self.requirements.create_index([("id", ASCENDING)], unique=True, name="uq_requirements_id")
         self.requirements.create_index([("diagram_id", ASCENDING), ("code", ASCENDING)], unique=True, name="uq_requirements_diagram_code")
         self.test_runs.create_index([("id", ASCENDING)], unique=True, name="uq_test_runs_id")

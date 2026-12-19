@@ -113,6 +113,34 @@ El panel muestra el desglose por tipo, cada archivo lógico y cada transacción 
 
 Los cambios se comparten en tiempo real y quedan en la actividad del diagrama. Los lectores ven todo, pero solo propietario y editores pueden modificar requisitos. Si se elimina una clase o un endpoint, su enlace desaparece de la matriz.
 
+### Línea de tiempo del diseño
+
+`Historial` (barra superior) muestra cada cambio guardado del diagrama como una **versión**, con lo que cambió ("Se agregó el atributo telefono: string a Cliente") y quién lo hizo, incluida la IA. Mover clases no llena el historial: los movimientos seguidos se agrupan en un solo paso.
+
+- **Reproducir**: el botón ▶ recorre las versiones como una animación y el control deslizante permite ir a cualquiera. Cada paso muestra el diagrama de ese momento con lo que cambió en color: verde agregado, ámbar modificado.
+- **Comparar**: elegí dos versiones cualesquiera y se ven sus diferencias en un solo dibujo (lo eliminado aparece en rojo) junto con la lista de cambios.
+- **Restaurar**: propietario y editores pueden volver el diagrama a una versión anterior. La restauración se guarda como una versión nueva, así que también se puede deshacer, y a todos los conectados se les actualiza el diagrama.
+
+### Ramas de diseño
+
+`Ramas` (barra superior) permite explorar una alternativa sin tocar el diseño principal:
+
+1. **Crear**: en el diagrama principal, escribí un nombre y elegí *Crear y abrir*. La rama es una copia del diagrama (con el mismo equipo y sus roles; el propietario del principal siempre la ve) y se abre en su propio tablero, con un aviso arriba.
+2. **Trabajar**: en la rama se edita como en cualquier diagrama; el principal no cambia y el equipo puede seguir trabajando en él al mismo tiempo.
+3. **Comparar y fusionar**: desde el aviso de la rama. Se ven los cambios de la rama, los del principal desde que se creó la rama y cómo quedaría el principal (dibujo en colores). Los cambios de un solo lado se combinan solos; si los dos lados cambiaron lo mismo de forma distinta (por ejemplo, el tipo de un atributo) o uno modificó lo que el otro eliminó, aparece un **conflicto** y hay que elegir qué versión queda (*Principal* o *Rama*) antes de fusionar. Para fusionar hace falta poder editar el diagrama principal.
+
+La rama sigue abierta después de fusionar: si se sigue trabajando en ella, la próxima fusión trae solo lo nuevo, sin duplicar lo ya fusionado ni borrar lo que el principal agregó por su cuenta. Las ramas copian el diseño (clases, atributos, métodos y relaciones); los endpoints de la IA, los requisitos y los despliegues quedan en el principal.
+
+### Ingeniería inversa desde código Java
+
+`XMI → Importar desde código Java` reconstruye el diagrama de un sistema existente. Se sube un **ZIP con los fuentes** del proyecto (o un archivo `.java`):
+
+- Si el proyecto usa **JPA**, se toman las entidades (`@Entity`, `@MappedSuperclass`, `@Embeddable`) y se omiten controladores, servicios, repositorios, DTOs y pruebas. Las relaciones y sus multiplicidades salen de las anotaciones: `@ManyToOne` (con `optional = false` el extremo es `1`), `@OneToMany` (con `cascade = ALL` y `orphanRemoval = true` se importa como **composición**), `@OneToOne`, `@ManyToMany` y `@Embedded`; los dos lados de una relación bidireccional se unen en una sola. `extends` se importa como herencia.
+- Sin JPA, se importan las clases comunes del proyecto y sus referencias.
+- Los tipos se convierten a los del editor (`BigDecimal` → `decimal`, `LocalDate` → `date`, los `enum` → `string`). El `id`, `@Version`, los getters, setters y métodos estáticos no se importan porque la plataforma los genera.
+
+Antes de agregar se revisa la propuesta: se pueden desmarcar clases (sus relaciones tampoco se agregan) y se ven los avisos (tipos desconocidos, clases abstractas). Las clases se ubican junto a las existentes; `Ordenar` las acomoda. Límites: ZIP de hasta 20 MB y 3000 archivos `.java`. La conexión a una base de datos en vivo no se ofrece por seguridad; un script SQL se importa desde el SQL Editor.
+
 ### SQL Editor
 
 El `SQL Editor` es un panel lateral derecho deslizante sobre el lienzo. Al pulsar el botón `SQL Editor` de la pizarra se abre directamente en tamaño parcial, ocupa aproximadamente el 55% de la ventana, deja visible parte del UML y usa scroll interno para documentos DDL extensos. Mientras está abierto, el mismo botón cambia a `Ocultar SQL` y oculta el panel sin dejar una pestaña lateral colapsada. `⌃ Expandir` lo amplía y `⌄ Reducir` vuelve al tamaño parcial; al volver a abrirlo se inicia nuevamente en parcial. `#/board/<id>/sql` abre directamente el mismo panel en tamaño parcial.

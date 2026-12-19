@@ -130,6 +130,35 @@ def _touch(document):
 
 def _save_diagram(store, document):
     store.diagrams.replace_one({"id": document["id"]}, diagram_to_document(document))
+    _record_version(store, document)
+
+
+VERSION_GROUP_SECONDS = 60  # consecutive moves within a minute are one timeline step, not dozens
+
+
+def _record_version(store, document):
+    """Design timeline: keep a snapshot of the diagram after every saved change. A save that changes nothing records nothing, and
+    position-only changes (dragging classes) are folded into the previous position-only version if it is recent."""
+    from datetime import timezone
+    from exporters.diagram_diff import diff, snapshot
+    snap, now = snapshot(document), utc_now()
+    last = next(iter(store.diagram_versions.find({"diagram_id": document["id"]}, {"_id": False}).sort([("number", -1)]).limit(1)), None)
+    positional_only = False
+    if last:
+        changes = diff(last["snapshot"], snap)
+        if not changes["design_changed"] and not changes["classes"]["moved"]: return last
+        positional_only = not changes["design_changed"]
+        last_at = last["created_at"].replace(tzinfo=timezone.utc) if last["created_at"].tzinfo is None else last["created_at"]
+        if positional_only and last.get("positional_only") and (now - last_at).total_seconds() < VERSION_GROUP_SECONDS:
+            store.diagram_versions.update_one({"id": last["id"]}, {"$set": {"snapshot": snap, "created_at": now}})
+            return last
+    number = (last["number"] + 1) if last else 1
+    for _attempt in range(3):  # two saves at the same instant may race for the number: the unique index decides
+        version = {"id": stable_uuid(), "diagram_id": document["id"], "number": number, "created_at": now, "snapshot": snap, "positional_only": positional_only}
+        try:
+            store.diagram_versions.insert_one(version); return version
+        except DuplicateKeyError:
+            number += 1
 
 
 def _activity_json(store, activity):
@@ -316,7 +345,7 @@ def mongo_delete_user(user_id: int, store: MongoStore = Depends(get_mongo_store)
         did = diagram["id"]
         store.diagrams.delete_one({"id": did})
         _drop_photos(did)
-        for collection in (store.chat_messages, store.activity, store.visits, store.deployments, store.endpoint_specs, store.ai_proposals, store.test_runs, store.requirements):
+        for collection in (store.chat_messages, store.activity, store.visits, store.deployments, store.endpoint_specs, store.ai_proposals, store.test_runs, store.requirements, store.diagram_versions):
             collection.delete_many({"diagram_id": did})
     store.diagrams.update_many({}, {"$pull": {"members": {"user_id": user_id}}})
     store.chat_messages.update_many({"author_user_id": user_id}, {"$set": {"author_user_id": None}})
@@ -341,7 +370,7 @@ def mongo_create_diagram(body: DiagramBody, store: MongoStore = Depends(get_mong
     if not body.title.strip():
         raise HTTPException(422, "El título es obligatorio")
     document = diagram_to_document({"title": body.title.strip(), "owner_id": user["id"]})
-    store.diagrams.insert_one(document)
+    store.diagrams.insert_one(document); _record_version(store, document)
     return _diagram_json(document)
 
 
@@ -354,7 +383,7 @@ def mongo_delete_diagram(diagram_id: uuid.UUID, store: MongoStore = Depends(get_
         cleanup(SimpleNamespace(**deployment))
     store.diagrams.delete_one({"id": document["id"]})
     _drop_photos(document["id"])
-    for collection in (store.chat_messages, store.activity, store.visits, store.deployments, store.endpoint_specs, store.ai_proposals, store.test_runs, store.requirements):
+    for collection in (store.chat_messages, store.activity, store.visits, store.deployments, store.endpoint_specs, store.ai_proposals, store.test_runs, store.requirements, store.diagram_versions):
         collection.delete_many({"diagram_id": document["id"]})
     return {"ok": True}
 
@@ -863,6 +892,220 @@ async def mongo_delete_endpoint(endpoint_id: uuid.UUID, store: MongoStore = Depe
     return {"ok": True}
 
 
+# --- Design timeline: every saved change is a version that can be replayed, compared and restored ---
+TIMELINE_LIMIT = 500
+
+
+def _version_json(version, previous, activities, names, with_snapshot=False):
+    from exporters.diagram_diff import diff
+    snap = version["snapshot"]
+    if previous is None: summary = [f"Versión inicial: {len(snap['classes'])} clase(s) y {len(snap['relations'])} relación(es)"]
+    else: summary = diff(previous["snapshot"], snap)["summary"]
+    payload = {"number": version["number"], "created_at": iso_utc(version["created_at"]), "positional_only": version.get("positional_only", False),
+               "summary": summary[:8], "more": max(0, len(summary) - 8), "authors": sorted({names[a] for a in activities if a in names}),
+               "activity": [] , "classes": len(snap["classes"]), "relations": len(snap["relations"])}
+    if with_snapshot: payload["snapshot"] = snap
+    return payload
+
+
+def _timeline(store, diagram, with_snapshots=False):
+    from datetime import timedelta, timezone
+    versions = list(store.diagram_versions.find({"diagram_id": diagram["id"]}, {"_id": False}).sort([("number", 1)]))[-TIMELINE_LIMIT:]
+    activity = list(store.activity.find({"diagram_id": diagram["id"]}, {"_id": False}).sort([("created_at", 1)]))
+    aware = lambda value: value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    names, result, previous = {}, [], None
+    for version in versions:
+        start = aware(previous["created_at"]) if previous else None
+        end = aware(version["created_at"]) + timedelta(seconds=2)
+        window = [a for a in activity if (start is None or aware(a["created_at"]) > start) and aware(a["created_at"]) <= end]
+        for item in window:
+            uid = item.get("actor_user_id")
+            if uid is not None and uid not in names: names[uid] = (store.user_by_id(uid) or {}).get("name") or "Alguien"
+        payload = _version_json(version, previous, [a.get("actor_user_id") for a in window], names, with_snapshots)
+        payload["activity"] = [a["summary"] for a in window][-5:]
+        if any(a.get("actor_kind") == "ai" for a in window): payload["authors"] = payload["authors"] + ["IA"]
+        result.append(payload); previous = version
+    return result
+
+
+def _version(store, diagram_id, number):
+    version = store.diagram_versions.find_one({"diagram_id": diagram_id, "number": number})
+    if not version: raise HTTPException(404, "Versión no encontrada")
+    return version
+
+
+@router.get("/diagrams/{diagram_id}/versions")
+def mongo_list_versions(diagram_id: uuid.UUID, snapshots: bool = False, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    """Timeline of the design, oldest first. With snapshots=true each step also carries the diagram as it was (for replay)."""
+    diagram, _ = _find_diagram(store, user, diagram_id)
+    if not store.diagram_versions.find_one({"diagram_id": diagram["id"]}): _record_version(store, diagram)  # diagrams created before the timeline existed
+    return _timeline(store, diagram, snapshots)
+
+
+@router.get("/diagrams/{diagram_id}/versions/compare")
+def mongo_compare_versions(diagram_id: uuid.UUID, a: int = Query(..., ge=1), b: int = Query(..., ge=1), store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    from exporters.diagram_diff import diff
+    diagram, _ = _find_diagram(store, user, diagram_id)
+    before, after = _version(store, diagram["id"], a)["snapshot"], _version(store, diagram["id"], b)["snapshot"]
+    changes = diff(before, after)
+    return {"a": a, "b": b, "before": before, "after": after, "summary": changes["summary"], "design_changed": changes["design_changed"],
+            "classes": {k: [c["id"] if isinstance(c, dict) else c for c in v] for k, v in changes["classes"].items()},
+            "relations": {k: [r["id"] for r in v] for k, v in changes["relations"].items()}}
+
+
+@router.post("/diagrams/{diagram_id}/versions/{number}/restore")
+async def mongo_restore_version(diagram_id: uuid.UUID, number: int, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    """Bring the design back to a past version. It is recorded as a NEW version, so the restore itself can be undone."""
+    d = _editable(store, user, diagram_id)
+    snap = _version(store, d["id"], number)["snapshot"]
+    d["classes"], d["relations"] = snap["classes"], snap["relations"]
+    _touch(d); _save_diagram(store, d)
+    store.record_activity(d["id"], user, "diagram.restored", "diagram", d["id"], f"{user['name']} restauró la versión {number} del diagrama")
+    await _event(d["id"], "diagram.restored", number=number)
+    return _diagram_json(store.diagram_by_id(d["id"]))
+
+
+# --- Design branches: explore an alternative in a copy of the diagram, see what changed and merge it back ---
+class BranchBody(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+    @field_validator("name")
+    @classmethod
+    def not_blank(cls, value):
+        if not value.strip(): raise ValueError("El nombre de la rama no puede estar vacío")
+        return value.strip()
+
+
+class MergeBody(BaseModel):
+    choices: dict[str, str] = Field(default_factory=dict)  # conflict id -> "main" | "branch"
+
+    @field_validator("choices")
+    @classmethod
+    def known_sides(cls, value):
+        if any(side not in ("main", "branch") for side in value.values()): raise ValueError("Cada conflicto se resuelve con main o branch")
+        return value
+
+
+def _branch_doc(store, user, branch_id, edit=False):
+    branch = (_editable(store, user, branch_id) if edit else _find_diagram(store, user, branch_id)[0])
+    if not branch.get("branch"): raise HTTPException(422, "Este diagrama no es una rama")
+    main = store.diagram_by_id(branch["branch"]["of"])
+    if not main: raise HTTPException(404, "El diagrama principal de esta rama ya no existe")
+    return branch, main
+
+
+def _merge_state(branch, main):
+    """(base, ours, theirs, merged, conflicts) with everything in the main diagram's ids."""
+    from exporters.diagram_branch import to_main_ids
+    from exporters.diagram_diff import merge, snapshot
+    meta = branch["branch"]
+    base, ours = meta["base"], snapshot(main)
+    theirs = to_main_ids(snapshot(branch), meta.get("id_map", {}))
+    theirs["title"] = base["title"]  # the branch's own title ("… · rama x") is not part of its design
+    merged, conflicts = merge(base, ours, theirs)
+    return base, ours, theirs, merged, conflicts
+
+
+def _branch_json(store, branch):
+    from exporters.diagram_diff import diff
+    meta = branch["branch"]
+    base, ours, theirs, merged, conflicts = _merge_state(branch, store.diagram_by_id(meta["of"]) or {"title": "", "classes": [], "relations": []})
+    author = store.user_by_id(meta["created_by"]) if meta.get("created_by") is not None else None
+    return {"id": branch["id"], "name": meta["name"], "title": branch["title"], "of": meta["of"], "created_by": author["name"] if author else None,
+            "created_at": iso_utc(meta["created_at"]), "merges": meta.get("merges", 0), "last_merged_at": iso_utc(meta["last_merged_at"]) if meta.get("last_merged_at") else None,
+            "changes": len(diff(base, theirs)["summary"]), "conflicts": len(conflicts)}
+
+
+@router.post("/diagrams/{diagram_id}/branches", status_code=201)
+async def mongo_create_branch(diagram_id: uuid.UUID, body: BranchBody, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    """A copy of the diagram with its own ids where a member explores an alternative without touching the main design."""
+    from exporters.diagram_branch import copy_with_new_ids
+    from exporters.diagram_diff import snapshot
+    main = _editable(store, user, diagram_id)
+    if main.get("branch"): raise HTTPException(422, "Las ramas se crean desde el diagrama principal")
+    base = snapshot(main)
+    copy, id_map = copy_with_new_ids(base)
+    members = [dict(m, id=index + 1) for index, m in enumerate(main.get("members", [])) if m["user_id"] != user["id"]]
+    if main["owner_id"] != user["id"] and not any(m["user_id"] == main["owner_id"] for m in members):
+        members.append({"id": len(members) + 1, "user_id": main["owner_id"], "role": "editor", "active": True})  # the main owner always sees the branch
+    now = utc_now()
+    document = diagram_to_document({"id": stable_uuid(), "title": f"{main['title']} · rama {body.name}", "owner_id": user["id"], "members": members,
+                                    "classes": copy["classes"], "relations": copy["relations"], "ai_enabled": main.get("ai_enabled", True),
+                                    "ai_can_edit": main.get("ai_can_edit", True), "ai_requires_approval": main.get("ai_requires_approval", True),
+                                    "branch": {"of": main["id"], "name": body.name, "created_by": user["id"], "created_at": now, "base": base, "id_map": id_map, "merges": 0}})
+    store.diagrams.insert_one(document); _record_version(store, document)
+    store.record_activity(main["id"], user, "branch.created", "diagram", document["id"], f"{user['name']} creó la rama {body.name}")
+    await _event(main["id"], "branches.changed", branch_id=document["id"], change="created")
+    return _branch_json(store, document)
+
+
+@router.get("/diagrams/{diagram_id}/branches")
+def mongo_list_branches(diagram_id: uuid.UUID, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    """Branches of a main diagram that this member can open."""
+    main, _ = _find_diagram(store, user, diagram_id)
+    rows = []
+    for branch in store.diagrams.find({"branch.of": main["id"]}, {"_id": False}):
+        try: _find_diagram(store, user, branch["id"])
+        except HTTPException: continue
+        rows.append(_branch_json(store, branch))
+    return sorted(rows, key=lambda row: row["created_at"], reverse=True)
+
+
+@router.get("/diagrams/{diagram_id}/branch-info")
+def mongo_branch_info(diagram_id: uuid.UUID, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    """Whether the open board is a branch, and of which diagram (the board shows a banner and the merge button)."""
+    d, _ = _find_diagram(store, user, diagram_id)
+    if not d.get("branch"): return {"is_branch": False, "branches": store.diagrams.count_documents({"branch.of": d["id"]}) if hasattr(store.diagrams, "count_documents") else None}
+    main = store.diagram_by_id(d["branch"]["of"])
+    return {"is_branch": True, "of": d["branch"]["of"], "of_title": main["title"] if main else None, "name": d["branch"]["name"], "merges": d["branch"].get("merges", 0)}
+
+
+@router.get("/diagrams/{diagram_id}/merge-preview")
+def mongo_merge_preview(diagram_id: uuid.UUID, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    """What merging this branch would do to the main diagram: the branch's changes, the main diagram's changes since the branch was
+    created, the conflicts to resolve and the merged result (main ids, for the visual diff)."""
+    from exporters.diagram_diff import diff
+    branch, main = _branch_doc(store, user, diagram_id)
+    base, ours, theirs, merged, conflicts = _merge_state(branch, main)
+    try: _editable(store, user, main["id"]); can_merge = True
+    except HTTPException: can_merge = False
+    return {"branch": branch["branch"]["name"], "main": {"id": main["id"], "title": main["title"]}, "can_merge": can_merge,
+            "branch_changes": diff(base, theirs)["summary"], "main_changes": diff(base, ours)["summary"], "result_changes": diff(ours, merged)["summary"],
+            "conflicts": conflicts, "main_now": ours, "merged": merged}
+
+
+@router.post("/diagrams/{diagram_id}/merge")
+async def mongo_merge_branch(diagram_id: uuid.UUID, body: MergeBody, store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    """Bring the branch's changes into the main diagram, with the person's choice for each conflict. The branch stays open: later
+    merges only bring what changed since this one."""
+    from exporters.diagram_branch import _element_ids, fresh_ids_for_new, to_main_ids
+    from exporters.diagram_diff import diff, resolve, snapshot
+    branch, main = _branch_doc(store, user, diagram_id)
+    main = _editable(store, user, main["id"])
+    base, ours, theirs, merged, conflicts = _merge_state(branch, main)
+    missing = [c["id"] for c in conflicts if c["id"] not in body.choices]
+    if missing: raise HTTPException(409, f"Faltan resolver {len(missing)} conflicto(s): el diagrama cambió o no se eligió una versión para cada uno")
+    resolved = resolve(merged, conflicts, body.choices, ours, theirs)
+    known = set(_element_ids(ours)) | set(_element_ids(base))
+    final, new_entries = fresh_ids_for_new(resolved, known)
+    summary = diff(ours, final)["summary"]
+    main["classes"], main["relations"] = final["classes"], final["relations"]
+    _touch(main); _save_diagram(store, main)
+    meta = branch["branch"]
+    id_map = dict(meta.get("id_map", {})); id_map.update(new_entries)  # elements the branch added now exist in main under these ids
+    # New common ancestor (like git's merge-base): the branch as it was at this merge, in main ids. Main already contains all of it,
+    # so next time only what changes in the branch from here is brought over, and main's own changes (which the branch never had)
+    # are seen as main's changes and kept. Using main's snapshot here would make them look deleted in the branch.
+    new_base = to_main_ids(snapshot(branch), id_map); new_base["title"] = main["title"]
+    meta.update(base=new_base, id_map=id_map, merges=meta.get("merges", 0) + 1, last_merged_at=utc_now())
+    _save_diagram(store, branch)
+    store.record_activity(main["id"], user, "branch.merged", "diagram", branch["id"], f"{user['name']} fusionó la rama {meta['name']} ({len(summary)} cambio(s))")
+    store.record_activity(branch["id"], user, "branch.merged", "diagram", main["id"], f"{user['name']} fusionó esta rama en {main['title']}")
+    await _event(main["id"], "diagram.merged", branch_id=branch["id"])
+    await _event(main["id"], "branches.changed", branch_id=branch["id"], change="merged")
+    return {"merged": True, "changes": summary, "main": _diagram_json(store.diagram_by_id(main["id"]))}
+
+
 # --- Requirements (A3): user stories / requirements linked to classes and AI endpoints, for the traceability matrix ---
 REQUIREMENT_KINDS = {"funcional": "RF", "no_funcional": "RNF"}
 REQUIREMENT_PRIORITIES = ("alta", "media", "baja")
@@ -1126,7 +1369,7 @@ async def mongo_import_xmi(diagram_id: uuid.UUID, file: UploadFile = File(...), 
     try:
         if mode == "merge": updated, report = merge_mongo_xmi(diagram, document)
         else: updated, report = replace_mongo_xmi(document, diagram)
-        store.diagrams.replace_one({"id": diagram["id"]}, diagram_to_document(updated))
+        store.diagrams.replace_one({"id": diagram["id"]}, diagram_to_document(updated)); _record_version(store, updated)
         if mode == "replace":
             store.endpoint_specs.delete_many({"diagram_id": diagram["id"]})
     except HTTPException:
@@ -1264,7 +1507,7 @@ async def mongo_apply_sql(diagram_id: uuid.UUID, body: legacy.SqlBody, store: Mo
         for r in next_diagram.get("relations", [])]
     _touch(next_document)
     try:
-        store.diagrams.replace_one({"id": diagram["id"]}, diagram_to_document(next_document))
+        store.diagrams.replace_one({"id": diagram["id"]}, diagram_to_document(next_document)); _record_version(store, next_document)
         surviving_classes = {item["id"] for item in next_document["classes"]}
         for spec in store.endpoint_specs.find({"diagram_id": diagram["id"]}, {"id": True, "class_id": True, "_id": False}):
             if spec["class_id"] not in surviving_classes:
@@ -1332,6 +1575,19 @@ async def _chat_say(store, diagram_id, content, user=None, reply_to=None, channe
     return message
 
 
+@router.post("/diagrams/{diagram_id}/reverse/java")
+async def mongo_reverse_java(diagram_id: uuid.UUID, file: UploadFile = File(...), store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
+    """Reverse engineering: read an existing Java project (ZIP of its sources or one .java) and propose its class diagram. Nothing
+    is added yet: the team reviews the proposal and applies it with POST /diagrams/{id}/vision/apply, like an imported photo."""
+    from exporters.java_reverse import MAX_ZIP_BYTES, ReverseError, reverse_engineer_upload
+    _editable(store, user, diagram_id)
+    name = file.filename or "proyecto.zip"
+    if not name.lower().endswith((".zip", ".java")): raise HTTPException(415, "Subí un .zip con los fuentes del proyecto o un archivo .java.")
+    data = await file.read(MAX_ZIP_BYTES + 1)
+    try: return await asyncio.to_thread(reverse_engineer_upload, data, name)
+    except ReverseError as error: raise HTTPException(422, str(error))
+
+
 @router.post("/vision/detect")
 async def mongo_vision_detect(file: UploadFile = File(...), diagram_id: uuid.UUID | None = Query(None), store: MongoStore = Depends(get_mongo_store), user=Depends(current_user)):
     if diagram_id is None: return await vision.detect(file, user)
@@ -1390,7 +1646,7 @@ def mongo_vision_apply(proposal: vision.VisionProposal, store: MongoStore = Depe
         item["is_association"] = item["id"] in linked_ids
     document = diagram_to_document({"id": stable_uuid(), "title": normalized.project_name.strip(), "owner_id": user["id"],
                                     "classes": classes, "relations": relations, "ai_enabled": True, "ai_can_edit": True})
-    store.diagrams.insert_one(document)
+    store.diagrams.insert_one(document); _record_version(store, document)
     created = {"id": document["id"], "title": document["title"],
                "classes": [{"id": c["id"], "name": c["name"], "x": c["x"], "y": c["y"],
                             "attributes": c["attributes"], "methods": [{"id": m["id"], "name": m["name"], "type": m["return_type"]} for m in c["methods"]]} for c in document["classes"]],
@@ -1458,6 +1714,7 @@ async def mongo_vision_apply_to_diagram(diagram_id: uuid.UUID, proposal: vision.
     result = store.diagrams.update_one({"id": diagram["id"], "updated_at": expected_updated_at}, update)
     if not result.modified_count:
         raise HTTPException(409, "El diagrama cambió mientras se aplicaba la propuesta. Actualizalo y volvé a intentarlo.")
+    _record_version(store, store.diagram_by_id(diagram["id"]))
     store.record_activity(diagram["id"], user, "photo_import.applied", "diagram", diagram["id"],
                           f"{user['name']} agregó {len(classes)} clases y {len(relations)} relaciones desde una foto")
     updated = store.diagram_by_id(diagram["id"])

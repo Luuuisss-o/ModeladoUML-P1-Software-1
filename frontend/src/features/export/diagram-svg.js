@@ -6,6 +6,12 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const FONT = "'Segoe UI', Arial, sans-serif";
 const PADDING = 40, TITLE = 34, STEREOTYPE = 14, LINE = 20, SECTION = 10, CHAR = 7.4, MIN_WIDTH = 160;
 const INK = "#1f2933", MUTED = "#52606d", HEADER = "#e6eef8", ASSOCIATION_HEADER = "#fff4d6";
+// Optional change marks (timeline comparison, branch merge): stroke and header colour per status.
+export const MARK_STYLES = {
+  added: { stroke: "#1a7f37", header: "#dcf3e2", label: "agregado" },
+  removed: { stroke: "#c62828", header: "#fbe1e1", label: "eliminado", dash: "6 4" },
+  changed: { stroke: "#b7791f", header: "#fdefcf", label: "modificado" },
+};
 
 export const escapeXml = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -40,7 +46,7 @@ function edgePoint(box, toward) {
 const unit = (from, to) => { const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy) || 1; return { x: dx / length, y: dy / length }; };
 const MARKERS = { composition: ["url(#composition)", null], aggregation: ["url(#aggregation)", null], inheritance: [null, "url(#inheritance)"], dependency: [null, "url(#dependency)"] };
 
-function relationSvg(relation, boxes, offset) {
+function relationSvg(relation, boxes, offset, mark) {
   const source = boxes.get(relation.source_id), target = boxes.get(relation.target_id);
   if (!source || !target) return "";
   let path, start, end, startTangent, endTangent, middle;
@@ -58,7 +64,8 @@ function relationSvg(relation, boxes, offset) {
     middle = { x: (start.x + end.x) / 2 + normal.x * 12, y: (start.y + end.y) / 2 + normal.y * 12 };
   }
   const [markerStart, markerEnd] = MARKERS[relation.type] || [null, null];
-  const parts = [`<path d="${path}" fill="none" stroke="${INK}" stroke-width="1.4"${relation.type === "dependency" ? ' stroke-dasharray="6 4"' : ""}${markerStart ? ` marker-start="${markerStart}"` : ""}${markerEnd ? ` marker-end="${markerEnd}"` : ""}/>`];
+  const style = MARK_STYLES[mark], stroke = style?.stroke || INK, dash = style?.dash || (relation.type === "dependency" ? "6 4" : "");
+  const parts = [`<path d="${path}" fill="none" stroke="${stroke}" stroke-width="${style ? 2.4 : 1.4}"${dash ? ` stroke-dasharray="${dash}"` : ""}${markerStart ? ` marker-start="${markerStart}"` : ""}${markerEnd ? ` marker-end="${markerEnd}"` : ""}/>`];
   const text = (point, value, className) => `<text x="${point.x.toFixed(1)}" y="${point.y.toFixed(1)}" text-anchor="middle" class="${className}">${escapeXml(value)}</text>`;
   if (relation.source_multiplicity) parts.push(text(endpointLabelPosition(start, startTangent, "source"), relation.source_multiplicity, "multiplicity"));
   if (relation.target_multiplicity) parts.push(text(endpointLabelPosition(end, endTangent, "target"), relation.target_multiplicity, "multiplicity"));
@@ -71,12 +78,14 @@ function relationSvg(relation, boxes, offset) {
   return `<g>${parts.join("")}</g>`;
 }
 
-function classSvg(box) {
+function classSvg(box, mark) {
   const { item, x, y, width, height, header, attributeHeight, attributes, methods } = box;
+  const style = MARK_STYLES[mark], stroke = style?.stroke || INK, strokeWidth = style ? 2.6 : 1.4, dash = style?.dash ? ` stroke-dasharray="${style.dash}"` : "";
   const parts = [
-    `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" fill="#ffffff" stroke="${INK}" stroke-width="1.4"/>`,
-    `<rect x="${x}" y="${y}" width="${width}" height="${header}" rx="4" fill="${item.is_association ? ASSOCIATION_HEADER : HEADER}" stroke="${INK}" stroke-width="1.4"/>`,
+    `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" fill="#ffffff" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
+    `<rect x="${x}" y="${y}" width="${width}" height="${header}" rx="4" fill="${style?.header || (item.is_association ? ASSOCIATION_HEADER : HEADER)}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
   ];
+  if (style) parts.push(`<text x="${x + width - 6}" y="${y - 6}" text-anchor="end" class="mark" fill="${stroke}">${style.label}</text>`);
   if (item.is_association) parts.push(`<text x="${x + width / 2}" y="${y + 15}" text-anchor="middle" class="stereotype">«association»</text>`);
   parts.push(`<text x="${x + width / 2}" y="${y + header - 12}" text-anchor="middle" class="name">${escapeXml(item.name)}</text>`);
   const methodsTop = y + header + attributeHeight;
@@ -87,7 +96,8 @@ function classSvg(box) {
 }
 
 // Returns { svg, width, height }. Coordinates are shifted so the drawing starts at the padding.
-export function diagramToSvg(diagram, classDimensions = {}) {
+// marks: { classes: { id: "added" | "removed" | "changed" }, relations: { id: ... } } colours what changed (optional).
+export function diagramToSvg(diagram, classDimensions = {}, marks = {}) {
   const boxes = exportBoxes(diagram, classDimensions), all = [...boxes.values()];
   const minX = all.length ? Math.min(...all.map((box) => box.x)) : 0, minY = all.length ? Math.min(...all.map((box) => box.y)) : 0;
   const maxX = all.length ? Math.max(...all.map((box) => box.x + box.width)) : 320, maxY = all.length ? Math.max(...all.map((box) => box.y + box.height)) : 120;
@@ -98,13 +108,13 @@ export function diagramToSvg(diagram, classDimensions = {}) {
   relations.forEach((relation) => { const key = [relation.source_id, relation.target_id].sort().join(":"); (groups[key] ||= []).push(relation); });
   const relationParts = relations.map((relation) => {
     const group = groups[[relation.source_id, relation.target_id].sort().join(":")];
-    return relationSvg(relation, boxes, (group.indexOf(relation) - (group.length - 1) / 2) * 28);
+    return relationSvg(relation, boxes, (group.indexOf(relation) - (group.length - 1) / 2) * 28, marks.relations?.[relation.id]);
   });
   const empty = all.length ? "" : `<text x="${width / 2}" y="${height / 2}" text-anchor="middle" class="label">Diagrama vacío</text>`;
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <title>${escapeXml(diagram?.title || "Diagrama de clases")}</title>
-<style>text{font-family:${FONT};fill:${INK}}.name{font-size:14px;font-weight:700}.member{font-size:12.5px}.stereotype{font-size:11px;fill:${MUTED}}.multiplicity{font-size:12px}.label{font-size:12px;font-style:italic;fill:${MUTED}}</style>
+<style>text{font-family:${FONT};fill:${INK}}.name{font-size:14px;font-weight:700}.member{font-size:12.5px}.stereotype{font-size:11px;fill:${MUTED}}.multiplicity{font-size:12px}.label{font-size:12px;font-style:italic;fill:${MUTED}}.mark{font-size:11px;font-weight:700}</style>
 <defs>
 <marker id="composition" markerWidth="18" markerHeight="18" refX="17" refY="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 9 L9 3 L18 9 L9 15 Z" fill="${INK}" stroke="${INK}"/></marker>
 <marker id="aggregation" markerWidth="18" markerHeight="18" refX="17" refY="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 9 L9 3 L18 9 L9 15 Z" fill="#ffffff" stroke="${INK}"/></marker>
@@ -114,7 +124,7 @@ export function diagramToSvg(diagram, classDimensions = {}) {
 <rect width="100%" height="100%" fill="#ffffff"/>
 <g transform="translate(${PADDING - minX} ${PADDING - minY})">
 ${relationParts.join("\n")}
-${all.map(classSvg).join("\n")}
+${all.map((box) => classSvg(box, marks.classes?.[box.item.id])).join("\n")}
 </g>${empty}
 </svg>
 `;
