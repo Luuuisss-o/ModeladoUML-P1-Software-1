@@ -70,6 +70,14 @@ const files = [
   "features/requirements/traceability.js",
   "features/requirements/useRequirements.js",
   "features/requirements/RequirementsPanel.jsx",
+  "features/timeline/timeline-model.js",
+  "features/timeline/useTimeline.js",
+  "features/timeline/TimelinePanel.jsx",
+  "features/branches/branch-model.js",
+  "features/branches/useBranches.js",
+  "features/branches/BranchesPanel.jsx",
+  "features/reverse/reverse-model.js",
+  "features/reverse/ImportFromCodeModal.jsx",
 ];
 for (const file of files) assert.ok(existsSync(new URL(file, root)), `${file} is missing`);
 
