@@ -3,6 +3,10 @@ from ..models import Attribute, Method, Relation, RelationType, UmlClass
 from ..mongo_store import MongoStore, stable_uuid
 from ..permissions import can_edit
 
+def _mult_text(source, target):
+    return f" ({source or '—'} → {target or '—'})" if source or target else ""
+
+
 async def execute(db, user, diagram_id, command, kind="user"):
     if isinstance(db, MongoStore):
         return await execute_mongo(db, user, diagram_id, command, kind)
@@ -41,13 +45,26 @@ async def execute(db, user, diagram_id, command, kind="user"):
     if action == "change_relation_type":
         if not relation: raise HTTPException(404, "Relación no encontrada en este diagrama")
         relation.type = relation_type(command.relation_type); log("relation.updated", "relation", relation.id, f"cambió el tipo de la relación {relation.source.name}-{relation.target.name} a {relation.type.value}"); touch_diagram(db, diagram); db.commit(); db.refresh(relation); await publish(diagram.id, "relation.updated", {"relation": relation_json(relation)}); return relation_json(relation)
+    if action == "update_relation":
+        if not relation: raise HTTPException(404, "Relación no encontrada en este diagrama")
+        if command.source_class_id and command.target_class_id and (command.source_class_id, command.target_class_id) == (relation.target_id, relation.source_id):
+            relation.source_id, relation.target_id = relation.target_id, relation.source_id
+            relation.source_endpoint, relation.target_endpoint = relation.target_endpoint, relation.source_endpoint
+            relation.source_endpoint_type, relation.target_endpoint_type = relation.target_endpoint_type, relation.source_endpoint_type
+            relation.source_multiplicity, relation.target_multiplicity = relation.target_multiplicity, relation.source_multiplicity
+        if command.relation_type: relation.type = relation_type(command.relation_type)
+        if command.source_multiplicity is not None: relation.source_multiplicity = command.source_multiplicity
+        if command.target_multiplicity is not None: relation.target_multiplicity = command.target_multiplicity
+        db.flush(); db.refresh(relation)
+        log("relation.updated", "relation", relation.id, f"corrigió la relación {relation.type.value} de {relation.source.name} a {relation.target.name}{_mult_text(relation.source_multiplicity, relation.target_multiplicity)}")
+        touch_diagram(db, diagram); db.commit(); db.refresh(relation); await publish(diagram.id, "relation.updated", {"relation": relation_json(relation)}); return relation_json(relation)
     if action == "delete_relation":
         if not relation: raise HTTPException(404, "Relación no encontrada en este diagrama")
         log("relation.deleted", "relation", relation.id, f"eliminó la relación {relation.source.name}-{relation.target.name}"); db.delete(relation); touch_diagram(db, diagram); db.commit(); await publish(diagram.id, "relation.deleted", {"relation_id": str(command.relation_id)}); return {"ok": True}
     if action == "create_relation":
         source = db.query(UmlClass).filter_by(id=command.source_class_id, diagram_id=diagram.id).first(); target = db.query(UmlClass).filter_by(id=command.target_class_id, diagram_id=diagram.id).first()
         if not source or not target: raise HTTPException(422, "Ambos extremos deben pertenecer al diagrama")
-        item = Relation(diagram_id=diagram.id, source_id=source.id, target_id=target.id, source_endpoint_type="class", target_endpoint_type="class", type=relation_type(command.relation_type)); db.add(item); db.flush(); log("relation.created", "relation", item.id, f"creó una relación {item.type.value} de {source.name} a {target.name}"); touch_diagram(db, diagram); db.commit(); db.refresh(item); await publish(diagram.id, "relation.created", {"relation": relation_json(item)}); return relation_json(item)
+        item = Relation(diagram_id=diagram.id, source_id=source.id, target_id=target.id, source_endpoint_type="class", target_endpoint_type="class", type=relation_type(command.relation_type), source_multiplicity=command.source_multiplicity, target_multiplicity=command.target_multiplicity); db.add(item); db.flush(); log("relation.created", "relation", item.id, f"creó una relación {item.type.value} de {source.name} a {target.name}"); touch_diagram(db, diagram); db.commit(); db.refresh(item); await publish(diagram.id, "relation.created", {"relation": relation_json(item)}); return relation_json(item)
     raise HTTPException(422, "Acción de asistente no permitida")
 
 
@@ -125,6 +142,32 @@ async def execute_mongo(store, user, diagram_id, command, kind="user"):
 
     relation_id = str(command.relation_id) if command.relation_id else None
     relation = next((r for r in diagram.get("relations", []) if r["id"] == relation_id), None)
+    if action == "update_relation":
+        if not relation: raise HTTPException(404, "Relación no encontrada en este diagrama")
+        from ..mongo_routes import _is_many_to_many
+        wanted = (str(command.source_class_id or relation["source_id"]), str(command.target_class_id or relation["target_id"]))
+        if wanted == (relation["target_id"], relation["source_id"]):  # asked in the other direction (e.g. composition part -> whole): flip it
+            for a, b in (("source_id", "target_id"), ("source_endpoint", "target_endpoint"), ("source_endpoint_type", "target_endpoint_type"), ("source_multiplicity", "target_multiplicity")):
+                relation[a], relation[b] = relation.get(b), relation.get(a)
+        if command.relation_type:
+            relation_type = command.relation_type.lower().replace("-", "_")
+            if relation_type == "generalization": relation_type = "inheritance"
+            try: relation["type"] = RelationType(relation_type).value
+            except ValueError: raise HTTPException(422, "Tipo de relación inválido")
+        if command.source_multiplicity is not None: relation["source_multiplicity"] = command.source_multiplicity
+        if command.target_multiplicity is not None: relation["target_multiplicity"] = command.target_multiplicity
+        freed = None
+        if relation.get("association_class_id") and not _is_many_to_many(relation):
+            freed = next((c for c in diagram["classes"] if c["id"] == relation["association_class_id"]), None)
+            if freed: freed["is_association"] = False
+            relation["association_class_id"] = None
+        source, target = classes.get(relation["source_id"], {}), classes.get(relation["target_id"], {})
+        record("relation.updated", "relation", relation["id"], f"corrigió la relación {relation['type']} de {source.get('name')} a {target.get('name')}{_mult_text(relation.get('source_multiplicity'), relation.get('target_multiplicity'))}")
+        _touch(diagram); _save_diagram(store, diagram)
+        if freed: await main.publish(diagram_id, "class.updated", {"class": _class_json(freed)})
+        payload = next(x for x in _relations_json(diagram) if x["id"] == relation["id"])
+        await main.publish(diagram_id, "relation.updated", {"relation": payload})
+        return payload
     if action in {"change_relation_type", "delete_relation"}:
         if not relation: raise HTTPException(404, "Relación no encontrada en este diagrama")
         source, target = classes.get(relation["source_id"], {}), classes.get(relation["target_id"], {})
@@ -158,10 +201,10 @@ async def execute_mongo(store, user, diagram_id, command, kind="user"):
         except ValueError: raise HTTPException(422, "Tipo de relación inválido")
         relation = {"id": stable_uuid(), "source_id": source_id, "target_id": target_id,
                     "source_endpoint": None, "target_endpoint": None, "source_endpoint_type": "class", "target_endpoint_type": "class",
-                    "type": relation_type, "label": None, "source_multiplicity": None, "target_multiplicity": None,
+                    "type": relation_type, "label": None, "source_multiplicity": command.source_multiplicity, "target_multiplicity": command.target_multiplicity,
                     "association_class_id": None}
         diagram.setdefault("relations", []).append(relation)
-        record("relation.created", "relation", relation["id"], f"creó una relación {relation_type} de {source['name']} a {target['name']}")
+        record("relation.created", "relation", relation["id"], f"creó una relación {relation_type} de {source['name']} a {target['name']}{_mult_text(command.source_multiplicity, command.target_multiplicity)}")
         _touch(diagram); _save_diagram(store, diagram)
         payload = next(x for x in _relations_json(diagram) if x["id"] == relation["id"])
         await main.publish(diagram_id, "relation.created", {"relation": payload})

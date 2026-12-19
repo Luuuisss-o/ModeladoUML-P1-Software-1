@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -5,8 +6,25 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 Action = Literal[
     "create_class", "rename_class", "delete_class", "add_attribute",
     "add_method", "create_relation", "change_relation_type", "delete_relation",
-    "update_attribute", "update_method",
+    "update_attribute", "update_method", "update_relation",
 ]
+
+_MULTIPLICITY = re.compile(r"^(\d+|\*)(\.\.(\d+|\*))?$")
+_MULTIPLICITY_WORDS = {"n": "*", "m": "*", "many": "*", "muchos": "*", "varios": "*", "0..n": "0..*", "1..n": "1..*", "0..m": "0..*", "1..m": "1..*", "uno": "1"}
+
+
+def normalize_multiplicity(value):
+    """UML multiplicity as the editor stores it ("1", "0..1", "*", "1..*", "0..*", "2..5"), None when absent.
+    Common model spellings are fixed ("N", "1..n", "muchos"); anything else, or a range whose lower bound exceeds the upper, is invalid."""
+    if value is None or not str(value).strip(): return None
+    text = re.sub(r"\s+", "", str(value)).lower().replace("…", "..").replace(".:", "..")
+    text = _MULTIPLICITY_WORDS.get(text, text)
+    match = _MULTIPLICITY.fullmatch(text)
+    if not match: raise ValueError(f"Multiplicidad inválida: {value}")
+    low, high = match.group(1), match.group(3)
+    if low == "*" and high is not None: raise ValueError(f"Multiplicidad inválida: {value}")
+    if high is not None and high != "*" and int(low) > int(high): raise ValueError(f"Multiplicidad inválida: {value}")
+    return text
 
 class AssistantCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -24,6 +42,8 @@ class AssistantCommand(BaseModel):
     target_class_id: UUID | None = None
     relation_id: UUID | None = None
     relation_type: str | None = None
+    source_multiplicity: str | None = None
+    target_multiplicity: str | None = None
     requires_confirmation: bool = False
 
     @model_validator(mode="after")
@@ -39,11 +59,16 @@ class AssistantCommand(BaseModel):
             "delete_relation": ("relation_id",),
             "update_attribute": ("class_id", "attribute_name"),
             "update_method": ("class_id", "method_name"),
+            "update_relation": ("relation_id",),
         }[self.action]
         if any(getattr(self, field) in (None, "") for field in required):
             raise ValueError(f"Faltan datos para la acción {self.action}.")
         if self.action in ("update_attribute", "update_method") and not (self.new_name or self.new_type):
             raise ValueError(f"La acción {self.action} necesita un nombre o un tipo nuevo.")
+        if self.action == "update_relation" and not (self.relation_type or self.source_multiplicity or self.target_multiplicity):
+            raise ValueError("La acción update_relation necesita un tipo o una multiplicidad nueva.")
+        for field in ("source_multiplicity", "target_multiplicity"):
+            setattr(self, field, normalize_multiplicity(getattr(self, field)))
         return self
 
 class ParseRequest(BaseModel):

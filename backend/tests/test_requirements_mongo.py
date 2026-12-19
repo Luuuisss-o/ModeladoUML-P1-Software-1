@@ -128,3 +128,14 @@ def test_the_store_indexes_requirements_by_id_and_by_code_within_a_diagram():
     indexes = client.collections["requirements"].indexes
     assert any(options.get("unique") and keys == [("id", 1)] for keys, options in indexes)
     assert any(options.get("unique") and keys == [("diagram_id", 1), ("code", 1)] for keys, options in indexes), "a code identifies one requirement per diagram"
+
+
+def test_deleting_the_diagram_deletes_its_requirements(env, monkeypatch):
+    create(env); create(env, title="Otro")
+    monkeypatch.setattr(mongo_routes, "_drop_photos", lambda _id: None)
+    deleted = []
+    for name in ("chat_messages", "activity", "visits", "deployments", "endpoint_specs", "ai_proposals", "test_runs", "requirements"):
+        monkeypatch.setattr(getattr(env.store, name), "delete_many", lambda query, name=name: deleted.append((name, query)), raising=False)
+    monkeypatch.setattr(env.store.diagrams, "delete_one", lambda query: None)
+    mongo_routes.mongo_delete_diagram(DIAGRAM_ID, env.store, OWNER)
+    assert ("requirements", {"diagram_id": DIAGRAM_ID}) in deleted, "no orphan requirements left behind"
