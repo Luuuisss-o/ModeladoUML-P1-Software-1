@@ -235,6 +235,16 @@ def _wait_healthy(name, timeout=120):
     raise RuntimeError(f"stage=healthcheck; {name} no alcanzó estado saludable. Revisá el diagnóstico del contenedor generado.")
 
 
+DATABASE_IMAGE = "postgres:16-alpine"
+
+
+def _ensure_image(image):
+    """Download an image the first time it is needed, with the build timeout: a first `docker run` would pull it inside its own short
+    timeout and fail on a slow connection (stage=database.start; exit_code=timeout). Nothing is pulled when the image is already local."""
+    if not _exists_image(image):
+        _run(["docker", "pull", image], timeout=settings.DEPLOY_BUILD_TIMEOUT, stage="database.image")
+
+
 def _database_run_args(database, slug, username, password):
     return [
         "docker", "run", "--detach", "--name", database, "--network", settings.DEPLOY_NETWORK,
@@ -244,7 +254,7 @@ def _database_run_args(database, slug, username, password):
         "--env", f"POSTGRES_PASSWORD={password}", "--env", "TZ=America/La_Paz", "--env", "PGTZ=America/La_Paz",
         "--health-cmd", f"pg_isready -U {username} -d {DATABASE_NAME}", "--health-interval", "5s",
         "--health-timeout", "3s", "--health-retries", "20", "--volume",
-        f"uml-generated-data-{slug}:/var/lib/postgresql/data", "postgres:16-alpine",
+        f"uml-generated-data-{slug}:/var/lib/postgresql/data", DATABASE_IMAGE,
     ]
 
 
@@ -294,6 +304,7 @@ def deploy(deployment_id):
             announcement = f"⚠ El despliegue usó solo el CRUD porque los endpoints aprobados no compilaron.\nOmitidos: {names}.\nErrores del compilador:\n{detail}\nPídanme que los corrija en este chat y vuelvan a desplegar."
         _run(["docker", "volume", "create", f"uml-generated-data-{slug}"], timeout=30, stage="database.volume")
         database_username, database_password = database_identity(deployment)
+        _ensure_image(DATABASE_IMAGE)
         _run(_database_run_args(database, slug, database_username, database_password), timeout=60, stage="database.start")
         _wait_healthy(database)
         deployment.status = "starting"
@@ -408,6 +419,7 @@ def deploy_mongo(store, deployment_id):
         _run(["docker", "volume", "create", f"uml-generated-data-{slug}"], timeout=30, stage="database.volume")
         deployment_record = type("DeploymentRecord", (), deployment)()
         database_username, database_password = database_identity(deployment_record)
+        _ensure_image(DATABASE_IMAGE)
         _run(_database_run_args(database, slug, database_username, database_password), timeout=60, stage="database.start")
         _wait_healthy(database)
         update(status="starting")
