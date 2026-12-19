@@ -27,6 +27,7 @@ def test_mongo_worker_keeps_generated_postgres_container_and_volume_contract(mon
     monkeypatch.setattr(deployment, "_run", lambda args, **kwargs: commands.append(args) or "ok")
     monkeypatch.setattr(deployment, "_remove_container", lambda name: None)
     monkeypatch.setattr(deployment, "_wait_healthy", lambda *args, **kwargs: None)
+    monkeypatch.setattr(deployment, "_exists_image", lambda _name: True)  # the database image is already local: nothing to pull
     monkeypatch.setattr(deployment, "write_route", lambda *_args: None)
     monkeypatch.setattr(deployment, "database_identity", lambda _deployment: ("user", "pass"))
 
@@ -64,6 +65,7 @@ def test_mongo_worker_falls_back_to_crud_and_saves_endpoint_warning(monkeypatch,
     monkeypatch.setattr(deployment, "_run", run)
     monkeypatch.setattr(deployment, "_remove_container", lambda _name: None)
     monkeypatch.setattr(deployment, "_wait_healthy", lambda *args, **kwargs: None)
+    monkeypatch.setattr(deployment, "_exists_image", lambda _name: True)  # the database image is already local: nothing to pull
     monkeypatch.setattr(deployment, "write_route", lambda *_args: None)
     monkeypatch.setattr(deployment, "database_identity", lambda _deployment: ("user", "pass"))
     monkeypatch.setattr(deployment, "_announce_mongo", lambda _store, _diagram, text: announcements.append(text))
@@ -74,3 +76,16 @@ def test_mongo_worker_falls_back_to_crud_and_saves_endpoint_warning(monkeypatch,
     assert deployment_doc["status"] == "running"
     assert "solo el CRUD" in deployment_doc["warning_summary"]
     assert "Customer.customAction" in announcements[0]
+
+
+def test_the_database_image_is_pulled_once_with_the_build_timeout_before_the_database_starts(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deployment, "_run", lambda args, **kwargs: calls.append((args, kwargs)) or "ok")
+    monkeypatch.setattr(deployment.settings, "DEPLOY_BUILD_TIMEOUT", 600)
+    monkeypatch.setattr(deployment, "_exists_image", lambda name: False)
+    deployment._ensure_image(deployment.DATABASE_IMAGE)
+    assert calls == [(["docker", "pull", "postgres:16-alpine"], {"timeout": 600, "stage": "database.image"})], "a slow first download no longer fails database.start"
+    calls.clear(); monkeypatch.setattr(deployment, "_exists_image", lambda name: True)
+    deployment._ensure_image(deployment.DATABASE_IMAGE)
+    assert calls == [], "nothing is downloaded when the image is already local (works offline)"
+    assert deployment._database_run_args("db", "slug", "u", "p")[-1] == "postgres:16-alpine"
