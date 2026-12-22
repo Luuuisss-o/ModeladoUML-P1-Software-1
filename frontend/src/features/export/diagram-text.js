@@ -20,6 +20,8 @@ function resolvedRelations(diagram, ids) {
   return list(diagram?.relations).filter((relation) => ids.has(relation?.source_id) && ids.has(relation?.target_id));
 }
 
+// These relations go part (source) -> whole (target); the text puts the whole first so the diamond sits on it.
+const WHOLE_FIRST = new Set(["composition", "aggregation"]);
 const PLANTUML_ARROWS = { inheritance: "<|--", composition: "*--", aggregation: "o--", dependency: "..>", association: "--" };
 
 export function toPlantUml(diagram) {
@@ -40,6 +42,8 @@ export function toPlantUml(diagram) {
     // Inheritance is written parent-first so the triangle sits on the parent.
     const [left, right, leftMultiplicity, rightMultiplicity] = relation.type === "inheritance"
       ? [target, source, "", ""]
+      : WHOLE_FIRST.has(relation.type)
+      ? [target, source, relation.target_multiplicity, relation.source_multiplicity]
       : [source, target, relation.source_multiplicity, relation.target_multiplicity];
     const ends = (value) => (clean(value) ? ` "${quoted(value)}"` : "");
     lines.push(`${left}${ends(leftMultiplicity)} ${PLANTUML_ARROWS[relation.type] || PLANTUML_ARROWS.association}${ends(rightMultiplicity)} ${right}${label ? ` : ${label}` : ""}`);
@@ -70,6 +74,8 @@ export function toMermaid(diagram) {
     const source = ids.get(relation.source_id), target = ids.get(relation.target_id), label = clean(relation.label).replace(/:/g, " ");
     const [left, right, leftMultiplicity, rightMultiplicity] = relation.type === "inheritance"
       ? [target, source, "", ""]
+      : WHOLE_FIRST.has(relation.type)
+      ? [target, source, relation.target_multiplicity, relation.source_multiplicity]
       : [source, target, relation.source_multiplicity, relation.target_multiplicity];
     const ends = (value) => (clean(value) ? ` "${quoted(value)}"` : "");
     lines.push(`  ${left}${ends(leftMultiplicity)} ${MERMAID_ARROWS[relation.type] || MERMAID_ARROWS.association}${ends(rightMultiplicity)} ${right}${label ? ` : ${label}` : ""}`);

@@ -10,7 +10,7 @@ const overlaps = (a, b, sizeA, sizeB) => a.x < b.x + sizeB.width && b.x < a.x + 
 
 // --- Auto-layout ---
 assert.deepEqual(hierarchyEdge(rel("r", "child", "parent", "inheritance")), ["parent", "child"]);
-assert.deepEqual(hierarchyEdge(rel("r", "whole", "part", "composition")), ["whole", "part"]);
+assert.deepEqual(hierarchyEdge(rel("r", "part", "whole", "composition")), ["whole", "part"]);
 assert.equal(hierarchyEdge(rel("r", "a", "a")), null);
 assert.deepEqual(autoLayout({ classes: [], relations: [] }), {});
 
@@ -23,7 +23,7 @@ const shop = {
   relations: [
     rel("r1", "cliente", "persona", "inheritance"), rel("r2", "empleado", "persona", "inheritance"),
     rel("r3", "cliente", "venta", "association", { source_multiplicity: "1", target_multiplicity: "0..*" }),
-    rel("r4", "venta", "detalle", "composition"), rel("r5", "detalle", "producto"),
+    rel("r4", "detalle", "venta", "composition", { source_multiplicity: "1..*", target_multiplicity: "1" }), rel("r5", "detalle", "producto"),
   ],
 };
 const positions = autoLayout(shop);
@@ -71,17 +71,18 @@ assert.match(plant, /@enduml\n$/);
 assert.match(plant, /class Venta \{\n  fecha : Date\n\}/);
 assert.match(plant, /Persona <\|-- Cliente/);
 assert.match(plant, /Cliente "1" -- "0\.\.\*" Venta/);
-assert.match(plant, /Venta \*-- DetalleVenta/);
+assert.match(plant, /Venta "1" \*-- "1\.\.\*" DetalleVenta/, "the diamond sits on the whole (target)");
 assert.match(toPlantUml(named), /class "Línea de venta" as Linea_de_venta \{/);
 const assocDiagram = { classes: [cls("e", "Estudiante"), cls("m", "Materia"), cls("i", "Inscripcion", 0, 0, { is_association: true, methods: [{ id: "m1", name: "aprobar", type: "boolean" }] })], relations: [rel("1", "e", "m", "aggregation", { label: "cursa" }), rel("2", "e", "m", "dependency", { association_class_id: "i" })] };
 const plantAssoc = toPlantUml(assocDiagram);
 assert.match(plantAssoc, /class Inscripcion <<association>> \{\n  aprobar\(\) : boolean\n\}/);
-assert.match(plantAssoc, /Estudiante o-- Materia : cursa/);
+assert.match(plantAssoc, /Materia o-- Estudiante : cursa/);
 assert.match(plantAssoc, /Estudiante \.\.> Materia\n\(Estudiante, Materia\) \.\. Inscripcion/);
 
 const mermaid = toMermaid(shop);
 assert.match(mermaid, /^classDiagram\n/);
 assert.match(mermaid, /  class Venta \{\n    fecha : Date\n  \}/);
+assert.match(mermaid, /  Venta "1" \*-- "1\.\.\*" DetalleVenta/);
 assert.match(mermaid, /  Persona <\|-- Empleado/);
 assert.match(mermaid, /  Cliente "1" -- "0\.\.\*" Venta/);
 assert.doesNotMatch(mermaid, /class Persona \{/, "classes without members have no empty block");
@@ -101,7 +102,7 @@ assert.match(svg, new RegExp(`width="${width}" height="${height}" viewBox="0 0 $
 assert.match(svg, /<title>Ventas &lt;demo&gt;<\/title>/);
 assert.equal((svg.match(/class="name"/g) || []).length, shop.classes.length);
 assert.match(svg, /marker-end="url\(#inheritance\)"/);
-assert.match(svg, /marker-start="url\(#composition\)"/);
+assert.match(svg, /marker-end="url\(#composition\)"/);
 assert.match(svg, />0\.\.\*<\/text>/);
 assert.match(svg, /fecha : Date/);
 assert.doesNotMatch(svg, /NaN|undefined|foreignObject|<script|href=/);

@@ -39,7 +39,7 @@ function classFacts(diagram) {
     referenced.delete(item.id);
     const own = list(item.attributes).length, inheritedCount = inherited(item.id);
     const subclasses = relations.filter((relation) => relation.type === "inheritance" && relation.target_id === item.id && relation.source_id !== item.id).length;
-    const parts = relations.filter((relation) => relation.type === "composition" && relation.source_id === item.id && relation.target_id !== item.id).length;
+    const parts = relations.filter((relation) => relation.type === "composition" && relation.target_id === item.id && relation.source_id !== item.id).length;
     return { item, own, inherited: inheritedCount, references: references.length, det: 1 + own + inheritedCount + references.length, ret: 1 + subclasses + parts, ftr: 1 + referenced.size };
   });
 }

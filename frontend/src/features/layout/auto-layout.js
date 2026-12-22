@@ -17,7 +17,7 @@ export function classSize(item, dimensions = {}) {
 export function hierarchyEdge(relation) {
   const source = relation?.source_id, target = relation?.target_id;
   if (!source || !target || String(source) === String(target)) return null;
-  return relation.type === "inheritance" ? [target, source] : [source, target];
+  return STRONG.has(relation.type) ? [target, source] : [source, target];
 }
 
 function reaches(adjacency, from, to) {

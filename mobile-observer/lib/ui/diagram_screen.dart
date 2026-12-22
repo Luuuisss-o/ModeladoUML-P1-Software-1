@@ -951,12 +951,10 @@ class _UmlPainter extends CustomPainter {
         nodeWidth,
         _nodeHeight(item),
       );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(12)),
-        Paint()..color = colors.surface,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(12)),
+      // UML draws a classifier as a plain rectangle: no rounded corners.
+      canvas.drawRect(rect, Paint()..color = colors.surface);
+      canvas.drawRect(
+        rect,
         Paint()
           ..color = ObserverTheme.ink
           ..style = PaintingStyle.stroke
@@ -1325,6 +1323,7 @@ class _ClassCard extends StatelessWidget {
   final DiagramClass item;
   @override
   Widget build(BuildContext context) => Card(
+    shape: const RoundedRectangleBorder(),
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(

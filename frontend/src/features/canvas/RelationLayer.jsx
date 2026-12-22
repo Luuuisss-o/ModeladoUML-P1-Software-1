@@ -35,9 +35,10 @@ function unitVector(vector, fallback = { x: 1, y: 0 }) {
   return length ? { x: number(vector.x) / length, y: number(vector.y) / length } : fallback;
 }
 
+// Aggregation and composition go part (source) -> whole (target), as in the backend: the diamond sits on the whole.
 function markerFor(relation, side) {
-  if (side === "source" && relation.type === "composition") return "url(#uml-composition-filled)";
-  if (side === "source" && relation.type === "aggregation") return "url(#uml-aggregation-hollow)";
+  if (side === "target" && relation.type === "composition") return "url(#uml-composition-filled)";
+  if (side === "target" && relation.type === "aggregation") return "url(#uml-aggregation-hollow)";
   if (side === "target" && relation.type === "inheritance") return "url(#uml-inheritance-hollow)";
   if (side === "target" && relation.type === "dependency") return "url(#uml-dependency-open)";
   return undefined;

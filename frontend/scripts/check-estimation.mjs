@@ -27,7 +27,7 @@ assert.deepEqual(functionPoints({ classes: [], relations: [] }).ufp, 0);
 // --- Relations, inheritance, composition, methods, association class, endpoints ---
 const model = {
   classes: [cls("p", "Persona", 3), cls("c", "Cliente", 1), cls("e", "Empleado", 2, [["calcularBono", "Double"], ["activar", "void"]]), cls("v", "Venta", 2), cls("d", "Detalle", 1), cls("i", "Inscripcion", 1)],
-  relations: [rel("r1", "c", "p", "inheritance"), rel("r2", "e", "p", "inheritance"), rel("r3", "c", "v"), rel("r4", "v", "d", "composition"), rel("r5", "e", "v", "association", { association_class_id: "i" }), rel("ghost", "c", "missing")],
+  relations: [rel("r1", "c", "p", "inheritance"), rel("r2", "e", "p", "inheritance"), rel("r3", "c", "v"), rel("r4", "d", "v", "composition"), rel("r5", "e", "v", "association", { association_class_id: "i" }), rel("ghost", "c", "missing")],
 };
 const counted = functionPoints(model, [
   { status: "approved", kind: "count", class_name: "Venta", http_method: "GET", path: "/ventas/contar" },
