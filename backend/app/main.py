@@ -1,4 +1,4 @@
-import json, logging, math, re, time, uuid
+import json, logging, math, re, threading, time, uuid
 from datetime import datetime, timezone
 from typing import Literal
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
@@ -21,6 +21,7 @@ from .assistant.parser import parse as parse_assistant
 from .assistant.schemas import AssistantCommand, ExecuteRequest, ParseRequest
 from .assistant.gemini import try_interpret
 from .assistant import brain
+from .assistant.llm import warm_up
 from .vision import router as vision_router
 from exporters.uml import export_zip
 from exporters.validator import entity_route_path
@@ -806,6 +807,10 @@ if settings.PERSISTENCE_BACKEND == "mongodb":
             store.initialize()
             app.state.mongo_store = store
         collaboration.bind_mongo_store(store)
+
+    @app.on_event("startup")
+    def warm_up_local_ai():
+        if settings.OLLAMA_URL and settings.OLLAMA_WARM_UP: threading.Thread(target=warm_up, daemon=True).start()
 
     @app.on_event("shutdown")
     def close_mongo_store():

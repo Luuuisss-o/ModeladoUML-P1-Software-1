@@ -124,7 +124,7 @@ def test_ai_edits_as_developer_reference_earlier_actions_and_are_attributed_to_t
     assert [a.actor_kind for a in log] == ["ai"] * 4 and all(a.actor_user_id is None for a in log)
     assert log[0].summary == "IA (a pedido de Ana) creó la clase Pedido"
     text = history(env)[-1]["content"]
-    assert "Hecho:" in text and "Creé la clase Pedido" in text and "Relacioné Cliente con Pedido (association)" in text
+    assert "Hecho:" in text and "Creé la clase Pedido" in text and "Relacioné Cliente con Pedido (association 1 → 0..*)" in text
     assert {"class.created", "class.updated", "relation.created"} <= {e for e, _ in env.events}
     done = next(payload for event, payload in env.events if event == "ai.done")
     with env.Session() as db: ids = {c.name: str(c.id) for c in db.query(UmlClass).all()}

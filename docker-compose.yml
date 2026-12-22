@@ -55,6 +55,7 @@ services:
       # Local AI (Ollama). Point OLLAMA_URL at a server of the team (e.g. a cloud VM) to run the model there instead of in this stack.
       OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OLLAMA_PARALLEL: ${OLLAMA_PARALLEL:-3}
       TEAM_MODEL_NAME: ${TEAM_MODEL_NAME:-uml-equipo}
       FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase-adminsdk.json
     depends_on:
@@ -81,7 +82,8 @@ services:
     image: ollama/ollama:latest
     restart: unless-stopped
     environment:
-      OLLAMA_KEEP_ALIVE: 30m  # keep the model in memory between questions so the chat does not reload it each time
+      OLLAMA_KEEP_ALIVE: 24h  # keep the models in memory: reloading one means reading its instructions again (over a minute on CPU)
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_PARALLEL:-3}  # members answered at the same time (more = more memory and slower each one)
     volumes:
       - ollama_models:/root/.ollama
       - ./models:/import:ro  # models/assistant.gguf: the team's fine-tuned model, imported by ollama-import

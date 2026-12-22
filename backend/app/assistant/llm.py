@@ -1,9 +1,12 @@
 """Provider-agnostic LLM access for the shared team assistant. Providers only generate text; they never touch the DB."""
 
+import asyncio
 import json
 import logging
+import re
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Protocol
 
 from ..config import settings
@@ -57,9 +60,23 @@ def json_schema(schema):
     if isinstance(schema, list): return [json_schema(item) for item in schema]
     if not isinstance(schema, dict): return schema
     converted = {key: json_schema(value) for key, value in schema.items() if key != "nullable"}
+    if "anyOf" in schema: converted["anyOf"] = [json_schema(option) for option in schema["anyOf"]]
     if isinstance(schema.get("type"), str): converted["type"] = schema["type"].lower()
     if schema.get("nullable") and isinstance(converted.get("type"), str): converted["type"] = [converted["type"], "null"]
     return converted
+
+
+def cut_reply(content):
+    """The answer reached OLLAMA_MAX_TOKENS, so its JSON is incomplete: keep the text written so far. Half-written actions are dropped."""
+    match = re.search(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)', content)
+    if not match or not match.group(1).strip(): raise LLMError("Respuesta del modelo incompleta")
+    return {"intent": "chat", "reply": json.loads(f'"{match.group(1)}"') + "… (respuesta recortada: pedime algo más puntual)", "actions": [], "endpoints": []}
+
+
+def in_every_slot(call):
+    """Ollama keeps what it has read per slot (one per simultaneous question): send one request to each at the same time."""
+    turns = range(1, max(1, settings.OLLAMA_PARALLEL) + 1)
+    with ThreadPoolExecutor(len(turns)) as pool: list(pool.map(call, turns))
 
 
 class OllamaLLM:
@@ -83,15 +100,22 @@ class OllamaLLM:
             return json.loads(response.read())
 
     def generate(self, system, prompt, schema):
-        body = {"model": self.model, "stream": False, "format": json_schema(schema), "options": {"temperature": 0.2},
+        body = {"model": self.model, "stream": False, "format": json_schema(schema), "options": {"temperature": 0.2, "num_ctx": settings.OLLAMA_NUM_CTX, "num_predict": settings.OLLAMA_MAX_TOKENS},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
         try:
-            payload = json.loads(self._call("/api/chat", body)["message"]["content"])
+            answer = self._call("/api/chat", body)
+            payload = cut_reply(answer["message"]["content"]) if answer.get("done_reason") == "length" else json.loads(answer["message"]["content"])
         except Exception as exc:  # connection refused, timeout, model not pulled, invalid JSON: same answer, no prompt text in logs
             logger.warning("llm_generation_failed provider=local exception_class=%s", type(exc).__name__)
             raise LLMError("La IA local no respondió") from exc
         if not isinstance(payload, dict): raise LLMError("Respuesta del modelo inválida")
         return payload
+
+    def warm_up(self, system):
+        """Load the model and make it read the fixed instructions, so the first question of the team does not pay for that."""
+        in_every_slot(lambda turn: self._call("/api/chat", {
+            "model": self.model, "stream": False, "options": {"num_ctx": settings.OLLAMA_NUM_CTX, "num_predict": 8},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": f"{turn}: decí hola"}]}))
 
     def status(self):
         """(available, detail): the server answers and the configured model is downloaded."""
@@ -100,6 +124,33 @@ class OllamaLLM:
         wanted = self.model if ":" in self.model else f"{self.model}:latest"
         if wanted not in names and self.model not in names: return False, f"El modelo {self.model} no está descargado en el servidor de IA local"
         return True, "Lista"
+
+
+_slots: dict = {}
+
+
+def ollama_slot():
+    """A turn at the Ollama server. It answers OLLAMA_PARALLEL questions at once; the rest wait here, in arrival order, without spending their timeout."""
+    loop = asyncio.get_running_loop()
+    if loop not in _slots: _slots.clear(); _slots[loop] = asyncio.Semaphore(max(1, settings.OLLAMA_PARALLEL))
+    return _slots[loop]
+
+
+def warm_up(attempts=20, wait=15):
+    """Prepare the local models at startup (runs in its own thread). Ollama may still be starting or downloading: it retries, and without it nothing breaks."""
+    from .brain import LOCAL_HINTS
+    from .local_prompt import LOCAL_SYSTEM
+    from .team_model import TEAM_SYSTEM_PROMPT, TeamModelLLM
+    pending = [(OllamaLLM(), LOCAL_SYSTEM + LOCAL_HINTS), (TeamModelLLM(), TEAM_SYSTEM_PROMPT)]
+    for _ in range(attempts):
+        for item in list(pending):
+            model, system = item
+            try: model.warm_up(system)
+            except Exception as exc: logger.info("local_ai_warm_up_pending provider=%s exception_class=%s", model.provider, type(exc).__name__)
+            else: pending.remove(item)
+        if not pending: return True
+        time.sleep(wait)
+    return False
 
 
 def get_llm(provider=None) -> LLMProvider | None:

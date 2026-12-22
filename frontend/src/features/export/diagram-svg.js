@@ -44,7 +44,7 @@ function edgePoint(box, toward) {
 }
 
 const unit = (from, to) => { const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy) || 1; return { x: dx / length, y: dy / length }; };
-const MARKERS = { composition: ["url(#composition)", null], aggregation: ["url(#aggregation)", null], inheritance: [null, "url(#inheritance)"], dependency: [null, "url(#dependency)"] };
+const MARKERS = { composition: [null, "url(#composition)"], aggregation: [null, "url(#aggregation)"], inheritance: [null, "url(#inheritance)"], dependency: [null, "url(#dependency)"] };
 
 function relationSvg(relation, boxes, offset, mark) {
   const source = boxes.get(relation.source_id), target = boxes.get(relation.target_id);
@@ -82,8 +82,8 @@ function classSvg(box, mark) {
   const { item, x, y, width, height, header, attributeHeight, attributes, methods } = box;
   const style = MARK_STYLES[mark], stroke = style?.stroke || INK, strokeWidth = style ? 2.6 : 1.4, dash = style?.dash ? ` stroke-dasharray="${style.dash}"` : "";
   const parts = [
-    `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" fill="#ffffff" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
-    `<rect x="${x}" y="${y}" width="${width}" height="${header}" rx="4" fill="${style?.header || (item.is_association ? ASSOCIATION_HEADER : HEADER)}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
+    `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="#ffffff" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
+    `<rect x="${x}" y="${y}" width="${width}" height="${header}" fill="${style?.header || (item.is_association ? ASSOCIATION_HEADER : HEADER)}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
   ];
   if (style) parts.push(`<text x="${x + width - 6}" y="${y - 6}" text-anchor="end" class="mark" fill="${stroke}">${style.label}</text>`);
   if (item.is_association) parts.push(`<text x="${x + width / 2}" y="${y + 15}" text-anchor="middle" class="stereotype">«association»</text>`);

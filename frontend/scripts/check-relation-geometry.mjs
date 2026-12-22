@@ -21,6 +21,7 @@ assert.ok(loopTargetLabel.x > loopBox.center.x + loopBox.width / 2, 'self-loop t
 assert.equal(endpointLabelPosition({ x: 100, y: 100 }, { x: 1, y: 0 }, 'source').x, 128, 'normal relation source labels must remain unchanged');
 const relationLayer = readFileSync(new URL('../src/features/canvas/RelationLayer.jsx', import.meta.url), 'utf8');
 const relationGeometry = readFileSync(new URL('../src/relation-geometry.js', import.meta.url), 'utf8');
+for (const type of ['composition', 'aggregation']) assert.ok(relationLayer.includes(`side === "target" && relation.type === "${type}"`), `${type}: the diamond sits on the whole (target)`);
 assert.match(relationLayer, /selfLoopGeometry/);
 assert.match(relationLayer, /sourceEdge.*targetEdge/);
 assert.match(relationGeometry, /path: `M .* C /);

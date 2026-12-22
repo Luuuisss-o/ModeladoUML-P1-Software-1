@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app import mongo_routes
 from app.assistant import brain
+from app.assistant.relation_reader import read_multiplicities, settle_relations
 from app.assistant.schemas import AssistantCommand, normalize_multiplicity
 from app.assistant.team_model import to_brain_actions
 from app.collaboration import collaboration
@@ -136,3 +137,75 @@ def test_the_context_reads_each_relation_in_plain_spanish(env):
     context = brain.build_context(env.store, env.store.diagram_by_id(DIAGRAM_ID), trigger, OWNER)
     (relation,) = context["relaciones"]
     assert relation["lectura"] == "Customer -> Order sin multiplicidades: conviene definirlas"
+
+
+# ---- a relation always carries its multiplicities ----
+
+@pytest.mark.parametrize("kind, given, expected", [
+    ("association", {}, ("1", "0..*")), ("aggregation", {}, ("0..*", "1")), ("composition", {}, ("1..*", "1")), ("association", {"source_multiplicity": "0..*"}, ("0..*", "1")),
+    ("composition", {"target_multiplicity": "0..1"}, ("1..*", "0..1")), ("inheritance", {"source_multiplicity": "1", "target_multiplicity": "1"}, (None, None)), ("dependency", {}, (None, None))])
+def test_a_relation_without_multiplicities_gets_the_usual_ones(env, kind, given, expected):
+    apply(env, {"action": "create_relation", "source_class_name": "Invoice", "target_class_name": "Customer", "relation_type": kind, **given})
+    created = next(r for r in relations(env) if r["source_id"] == INVOICE)
+    assert (created["source_multiplicity"], created["target_multiplicity"]) == expected
+
+
+def test_a_proposal_with_a_class_that_does_not_exist_yet_also_shows_them(env):
+    env.diagram["ai_requires_approval"] = True
+    lines, _ = asyncio.run(brain.propose_actions(env.store, OWNER, env.diagram, [
+        {"action": "create_class", "class_name": "Payment"},
+        {"action": "create_relation", "source_class_name": "Payment", "target_class_name": "Order", "relation_type": "association", "cada_origen_tiene": "1"}], "diseno"))
+    assert lines == ["Crear la clase Payment", "Relacionar Payment con Order (association 1 → 1)"]
+
+
+@pytest.mark.parametrize("request_text, expected", [
+    ("un Empleado registra muchas Ventas, relacionalos", ("0..*", "1")), ("cada Venta la registra un solo Empleado", ("0..*", "1")),
+    ("relacioná Empleado y Venta: un empleado tiene 1..* ventas y cada venta tiene 0..1 empleado", ("1..*", "0..1")),
+    ("un Empleado tiene uno o más Ventas y una Venta tiene varios Empleados", ("1..*", "0..*")), ("muchos Empleados atienden muchas Ventas", ("0..*", "0..*")),
+    ("relación uno a muchos entre Empleado y Venta", ("0..*", "1")), ("relación de muchos a muchos entre Venta y Empleado", ("0..*", "0..*")), ("uno a muchos entre Venta y Empleado", ("1", "0..*")),
+    ("relacioná Empleado con Venta", (None, None)), ("un Cliente tiene muchas Ventas", (None, None))])
+def test_the_multiplicities_are_read_from_the_sentence(request_text, expected):
+    assert read_multiplicities(request_text, "Empleado", "Venta") == expected
+
+
+def test_names_with_several_words_and_accents_are_recognized():
+    assert read_multiplicities("una venta tiene muchos detalles venta", "DetalleVenta", "Venta") == (None, None), "a plural in the middle is not guessed"
+    assert read_multiplicities("una Categoría tiene muchos Productos", "Producto", "Categoria") == ("1", "0..*")
+    assert read_multiplicities("una Venta tiene muchos DetalleVenta", "DetalleVenta", "Venta") == ("1", "0..*")
+
+
+def test_what_the_member_said_wins_over_a_confused_local_model():
+    wrong = {"action": "create_relation", "source_class_name": "Empleado", "target_class_name": "Venta", "relation_type": "composition", "cada_origen_tiene": "1", "cada_destino_tiene": "1"}
+    (fixed,), reply = settle_relations([wrong], "un Empleado registra muchas Ventas, relacionalos", "Propongo una composición.")
+    assert (fixed["relation_type"], fixed["cada_origen_tiene"], fixed["cada_destino_tiene"]) == ("association", "0..*", "1")
+    assert reply == "Propongo una asociación entre Empleado y Venta: cada Empleado tiene 0..* Venta y cada Venta tiene 1 Empleado."
+    part = {**wrong, "source_class_name": "DetalleVenta", "cada_destino_tiene": "1..*"}
+    assert settle_relations([part], "DetalleVenta es parte de Venta", "ok")[0] == [part], "a correct answer is left alone"
+    attribute = {"action": "add_attribute", "class_name": "Venta"}
+    assert settle_relations([attribute, wrong], "agregá el atributo x y relacioná", "texto")[1] == "texto", "a reply that also covers other changes is kept"
+
+
+def test_a_relation_request_keeps_only_relations_and_is_completed_if_the_model_forgot_it():
+    names = ["Empleado", "Venta", "DetalleVenta", "Persona"]
+    noise = {"action": "create_class", "class_name": "Empleado"}
+    (made,), reply = settle_relations([noise], "creá una herencia: Empleado hereda de Persona", "x", names)
+    assert made == {"action": "create_relation", "source_class_name": "Empleado", "target_class_name": "Persona", "relation_type": "inheritance"} and reply == "Propongo una herencia: Empleado hereda de Persona."
+    (made,), _ = settle_relations([], "DetalleVenta es parte de Venta, relacionalos", "", names)
+    assert (made["source_class_name"], made["relation_type"], made["cada_origen_tiene"], made["cada_destino_tiene"]) == ("DetalleVenta", "composition", "1", "1..*")
+    twice = [{"action": "create_relation", "source_class_name": a, "target_class_name": b, "relation_type": "association"} for a, b in (("Empleado", "Ventas"), ("Ventas", "Empleado"))]
+    (made,), _ = settle_relations(twice, "un Empleado registra muchas Ventas, relacionalos", "", names)
+    assert (made["target_class_name"], made["cada_origen_tiene"]) == ("Venta", "0..*"), "plural resolved and the mirrored copy dropped"
+    assert settle_relations([], "¿Empleado hereda de Persona?", "r", names) == ([], "r"), "a question changes nothing"
+    assert settle_relations([noise], "creá la clase Empleado", "r", names) == ([noise], "r")
+    assert settle_relations([], "relacioná todo", "r", names) == ([], "r"), "without two classes there is nothing to complete"
+
+
+def test_requests_of_others_still_waiting_are_not_mixed_into_the_context():
+    rows = [{"id": "a", "author_kind": "user", "content": "@ia creá A"}, {"id": "ra", "author_kind": "ai", "reply_to_id": "a", "content": "ok"},
+            {"id": "b", "author_kind": "user", "content": "@ia creá B"}, {"id": "c", "author_kind": "user", "content": "hola"}, {"id": "me", "author_kind": "user", "content": "@ia creá C"}]
+    assert [m["id"] for m in brain._without_waiting(rows, "me")] == ["a", "ra", "c", "me"]
+
+
+def test_malformed_json_from_the_team_model_is_never_shown():
+    from app.assistant.team_model import parse_reply
+    assert parse_reply('{"say": "Ana, listo.", "actions": [{"tool": "create_relation", "args": {"src_multiplicity": "0..*, "dst": "1"}}]}') == ("Ana, listo.", [])

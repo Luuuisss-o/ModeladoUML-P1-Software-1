@@ -98,6 +98,7 @@ Besides Gemini, each diagram can be answered by the team's own model served by [
 - `ollama` serves the model. Its port is published only on `127.0.0.1:${OLLAMA_PORT:-11434}`; the backend reaches it as `http://ollama:11434` on the Compose network.
 - `ollama-pull` runs once on `up`, downloads `OLLAMA_MODEL` into the `ollama_models` volume and exits. Later runs find the model and finish immediately.
 - `OLLAMA_MODEL` defaults to `qwen2.5:3b` (about 1.9 GB, CPU-friendly). On a server with more RAM or a GPU, a larger model such as `qwen2.5:7b` answers better; change the variable and run `docker compose --env-file .env up ollama-pull`.
+- `OLLAMA_PARALLEL` (default 3) is how many questions are answered at once. Compose passes it to the backend and, as `OLLAMA_NUM_PARALLEL`, to Ollama; on an external server set `OLLAMA_NUM_PARALLEL` to the same value there. At startup the backend warms up the local models (a few minutes on CPU; `OLLAMA_WARM_UP`).
 - `GET /ai/providers` reports whether each provider can answer (`Lista`, server down, or model not pulled).
 
 ### Running the model on your own cloud server

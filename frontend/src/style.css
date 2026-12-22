@@ -724,7 +724,7 @@ select:focus {
   max-width: 360px;
   background: var(--panel);
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: 0;  /* UML draws a classifier as a plain rectangle */
   box-shadow: 0 3px 12px var(--shadow);
   cursor: grab;
   overflow: hidden;

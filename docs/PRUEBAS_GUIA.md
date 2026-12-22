@@ -308,10 +308,10 @@ Solo A (dueño). En el chat: desplegable **Ajustes de la IA**.
 - [ ] A apaga **"IA activa"** → cualquiera que escriba `@ia` recibe "la IA está desactivada en este diagrama".
 - [ ] Volver a activar ambas.
 
-### 4.9 Varias personas a la vez (cola)
+### 4.9 Varias personas a la vez
 - [ ] A y B escriben `@ia …` casi al mismo tiempo (cada uno algo distinto).
 - [ ] Se ven **dos** indicadores ("…a Demo User y Beto…").
-- [ ] Las respuestas llegan **una tras otra, en orden**, y cada una le habla a su autor. No se mezclan ni se pisan.
+- [ ] Las respuestas se generan **al mismo tiempo** (hasta 3 con la IA local) y llega primero la más corta. Cada una responde al mensaje de su autor; los cambios se guardan de a uno y no se pisan.
 
 ### 4.10 Límite por pedido
 - [ ] Pedirle una lista larga (por ejemplo, 12 clases en un mensaje) → aplica **hasta 8 acciones** y avisa en "No hice:" que se detuvo.
@@ -409,7 +409,7 @@ Para simularlo (lo hacés vos, porque implica editar `.env`): poné temporalment
 1. La IA **no elimina** nada ni **renombra clases**. Es una decisión de seguridad; se puede ampliar con una tarjeta de confirmación.
 2. Modelo único: **Gemini** (nube). La capa `LLMProvider` está preparada para un modelo local (Ollama / LM Studio / Colab) pero ese proveedor **no está escrito**.
 3. Máximo 8 acciones por pedido. Sin *streaming* (la respuesta llega completa).
-4. La cola de la IA es por diagrama y vive en memoria de **un** proceso (el backend corre con un solo worker). Si se escalara a varios procesos, habría que moverla a Redis.
+4. Los turnos de la IA local (3 a la vez) y el guardado de a uno por diagrama viven en memoria de **un** proceso (el backend corre con un solo worker). Si se escalara a varios procesos, habría que moverlos a Redis.
 5. El WebSocket de la web no se reconecta automáticamente.
 6. Si el servidor se reinicia justo mientras la IA responde, ese pedido se pierde (se vuelve a preguntar).
 7. La app móvil del equipo (Fase 5) **no está hecha**: hay un guion para quien la implemente. El backend ya está preparado: `POST /chat` acepta `ai_read_only: true` y, con él, la IA no edita aunque quien pregunta pueda (se prueba en `/docs`, enviando ese campo con `@ia creá una clase X`: responde que la aplicación es solo de consulta).
@@ -426,13 +426,13 @@ Para simularlo (lo hacés vos, porque implica editar `.env`): poné temporalment
 3. (2 min) *Desarrollador:* `@ia creá Pedido con total decimal y Cliente, y relacionalas`. Se ve el indicador, la lista **Hecho** y el **resplandor** en el lienzo de todos.
 4. (1 min) *Modificar:* `@ia cambiá el tipo de guapo a string`.
 5. (1 min) *Permisos:* el viewer pide editar → la IA se niega y explica; el dueño apaga "puede editar".
-6. (1 min) *Cola:* dos personas le piden cosas a la vez; responde en orden y por nombre.
+6. (1 min) *Simultáneo:* tres personas le piden cosas a la vez a la IA local; se ven los tres indicadores y responde a cada una.
 7. (30 s) *Sesión continua:* volver tras un cambio ajeno → tarjeta "Desde tu última visita" + **Resumir con la IA**.
 
 **Requisito → dónde se cumple**
 | Lo que pidió el profesor | Cómo se cumple | Dónde mostrarlo |
 |---|---|---|
-| Una IA compartida que atiende a varios usuarios | Un solo modelo por diagrama, con cola | §4.9 |
+| Una IA compartida que atiende a varios usuarios | Un solo modelo que responde a varios a la vez | §4.9 |
 | Responde por nombre y con contexto del grupo | Contexto: chat, diagrama y actividad; saludo por nombre | §4.2 |
 | Sin conversaciones privadas | Todo pasa por el chat compartido | §4.2 |
 | Solo actúa cuando se le pide | Solo con `@ia` o respondiendo a la IA | §4.1 |

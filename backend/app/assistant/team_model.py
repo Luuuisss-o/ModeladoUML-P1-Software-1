@@ -8,10 +8,11 @@ The same GGUF runs in Ollama (model `TEAM_MODEL_NAME`, imported by the `ollama-i
 
 import json
 import logging
+import re
 import urllib.request
 
 from ..config import settings
-from .llm import LLMError
+from .llm import LLMError, in_every_slot
 from .schemas import normalize_multiplicity
 
 logger = logging.getLogger(__name__)
@@ -129,6 +130,10 @@ def parse_reply(raw):
             raw_actions = data.get("actions") if isinstance(data.get("actions"), list) else [data] if isinstance(data.get("tool"), str) else []
             actions = [{"tool": a["tool"], "args": a.get("args") if isinstance(a.get("args"), dict) else {}} for a in raw_actions if isinstance(a, dict) and isinstance(a.get("tool"), str)]
             return say, actions
+    broken = re.search(r'"say"\s*:\s*("(?:[^"\\]|\\.)*")', raw or "")  # JSON the small model left malformed: show its text, never the JSON
+    if broken:
+        try: return json.loads(broken.group(1)).strip(), []
+        except ValueError: pass
     return (raw or "").strip(), []
 
 
@@ -200,11 +205,16 @@ class TeamModelLLM:
     def complete(self, user_message):
         """Raw completion with the exact training template (raw=True: Ollama must not wrap it in another template)."""
         body = {"model": self.model, "prompt": gemma_prompt(TEAM_SYSTEM_PROMPT, user_message), "raw": True, "stream": False,
-                "options": {"temperature": 0.2, "num_ctx": 4096, "stop": ["<end_of_turn>"]}}
+                "options": {"temperature": 0.2, "num_ctx": settings.OLLAMA_NUM_CTX, "num_predict": settings.OLLAMA_MAX_TOKENS, "stop": ["<end_of_turn>"]}}
         try: return self._call("/api/generate", body)["response"]
         except Exception as exc:
             logger.warning("llm_generation_failed provider=equipo exception_class=%s", type(exc).__name__)
             raise LLMError("El modelo propio del equipo no respondió") from exc
+
+    def warm_up(self, system):
+        in_every_slot(lambda turn: self._call("/api/generate", {
+            "model": self.model, "prompt": gemma_prompt(system, f"Quien pregunta: {turn}"), "raw": True, "stream": False,
+            "options": {"num_ctx": settings.OLLAMA_NUM_CTX, "num_predict": 8}}))
 
     def answer(self, diagram, requester_name, question, solutions_enabled, team_context=(), history=()):
         """Brain-shaped result: {"intent", "reply", "actions", "endpoints", "notes"}."""

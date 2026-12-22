@@ -342,6 +342,7 @@ def _detect_with_provider(data: bytes, mime: str) -> VisionProviderModel:
                "return the dashed line as a dependency or as a relation of its own. Return only the solid relation between "
                "the two real endpoint classes (type association) and set its association_class field to the exact name of "
                "the class attached by the dashed line. The association class must still appear in classes with its attributes. "
+               "Direction: in aggregation and composition, source is the part and target is the whole (the class next to the diamond). "
                "Never invent elements that are not visible. "
                "For relation endpoints, return the exact visible class names in source and target. Never invent database IDs; "
                "the server will assign internal IDs after review. Put uncertain observations in warnings and lower confidence "

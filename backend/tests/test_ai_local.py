@@ -3,6 +3,8 @@ import asyncio
 import io
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,7 +15,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app import mongo_routes
-from app.assistant import brain, llm
+from app.assistant import brain, llm, local_prompt
 from app.collaboration import collaboration
 from app.mongo_store import diagram_to_document, utc_now
 from test_chat_order_and_flow_mongo import DIAGRAM_ID, OUTSIDER, OWNER, make_store
@@ -54,6 +56,7 @@ def test_ollama_generates_structured_json_through_its_chat_api():
     ((url, method, body, timeout),) = fake.requests
     assert (url, method, timeout) == ("http://ollama:11434/api/chat", "POST", 5.0), "the trailing slash of OLLAMA_URL is tolerated"
     assert body["model"] == "qwen2.5:3b" and body["stream"] is False and body["format"] == {"type": "object", "properties": {"reply": {"type": "string"}}}
+    assert body["options"]["num_predict"] == llm.settings.OLLAMA_MAX_TOKENS, "an endless answer would block a slot"
     assert body["messages"] == [{"role": "system", "content": "Eres IA"}, {"role": "user", "content": "Contexto y pedido"}]
     assert local(fake).label == "IA local · qwen2.5:3b" and local(fake).provider == "local"
 
@@ -226,3 +229,76 @@ def test_the_chosen_ai_is_stored_on_the_request_and_shown_to_everyone(monkeypatc
     default, _ = post(store, monkeypatch, "@ia hola")
     assert default["ai_provider"] is None, "no choice sent: the diagram default answers"
     with pytest.raises(ValidationError): mongo_routes.ChatBody(content="@ia x", ai_provider="openai")
+
+
+# ---- several members at once, short prompt ----
+
+def test_members_are_answered_at_the_same_time_up_to_the_configured_slots(monkeypatch):
+    store, _ = make_store(); store.diagrams.documents[0]["ai_provider"] = "local"
+    monkeypatch.setattr(llm.settings, "OLLAMA_PARALLEL", 2)
+    guard, state = threading.Lock(), {"active": 0, "peak": 0, "calls": 0}
+    def generate(system, prompt, schema):
+        with guard: state["active"] += 1; state["calls"] += 1; state["peak"] = max(state["peak"], state["active"]); number = state["calls"]
+        time.sleep(0.05)
+        with guard: state["active"] -= 1
+        return {"intent": "edit", "reply": "ok", "actions": [{"action": "create_class", "class_name": f"Clase{number}"}]}
+    monkeypatch.setattr(brain, "get_llm", lambda provider=None: SimpleNamespace(provider="local", label="IA local", generate=generate))
+    async def publish(*_args): pass
+    monkeypatch.setattr(mongo_routes.legacy, "publish", publish)
+    storing = {"active": 0, "peak": 0}; propose = brain.propose_actions
+    async def slow_propose(*args):
+        storing["active"] += 1; storing["peak"] = max(storing["peak"], storing["active"]); await asyncio.sleep(0.01)
+        try: return await propose(*args)
+        finally: storing["active"] -= 1
+    monkeypatch.setattr(brain, "propose_actions", slow_propose)
+    ids = [f"8b0e2f6e-0000-4000-8000-00000000000{n}" for n in range(4)]
+    for mid in ids: store.chat_messages.insert_one({"id": mid, "diagram_id": DIAGRAM_ID, "channel": "diseno", "content": "@ia creá una clase", "created_at": utc_now(), "author_kind": "user", "author_user_id": 7})
+    async def run(): await asyncio.gather(*(brain._handle_mongo_turn(store, DIAGRAM_ID, mid, 7) for mid in ids))
+    asyncio.run(run())
+    assert state["peak"] == 2, "two at a time, never more than the server's slots"
+    assert storing["peak"] == 1, "changes of one diagram are still stored one by one"
+    assert {m["reply_to_id"] for m in store.chat_messages.documents if m["author_kind"] == "ai"} == set(ids), "everyone gets an answer"
+    assert len(store.ai_proposals.documents) == 4
+
+
+def test_the_local_prompt_is_short_and_starts_with_what_does_not_change(monkeypatch):
+    store, diagram = make_store()
+    trigger = {"id": "t", "channel": "diseno", "created_at": utc_now(), "content": "x"}
+    context = brain.build_context(store, diagram, trigger, OWNER)
+    one, two = (local_prompt.local_prompt(context, name, text, True) for name, text in (("Ana", "creá Pago"), ("Luis", "¿qué falta?")))
+    assert one.startswith("Diagrama:\nCustomer(email: string)") and one.endswith("Pedido actual de Ana (responde solo a esto): creá Pago")
+    shared = one[:one.index("Pedido actual")]
+    assert two.startswith(shared), "members asking about the same diagram share the part Ollama already read"
+    assert len(one) < len(brain.build_prompt(context, OWNER, "creá Pago", True)), "shorter than the cloud prompt"
+    assert "Actividad que no vio" not in one and "Actividad que no vio" in local_prompt.local_prompt(context, "Ana", "¿qué hicieron mientras no estaba?", True)
+
+
+def test_only_an_edit_may_carry_actions():
+    edit, talk = local_prompt.local_schema("diseno", True)["anyOf"]
+    assert edit["properties"]["intent"]["enum"] == ["edit"] and "endpoints" not in edit["properties"] and "actions" not in talk["properties"]
+    assert "endpoints" in local_prompt.local_schema("desarrollo", True)["anyOf"][0]["properties"]
+    assert "actions" not in json.dumps(local_prompt.local_schema("test", False))
+    converted = llm.json_schema(local_prompt.local_schema("diseno", True)); assert "OBJECT" not in json.dumps(converted) and len(converted["anyOf"]) == 2
+
+
+def test_a_cut_answer_keeps_its_text_and_never_its_half_written_actions():
+    result = llm.cut_reply('{"intent":"edit","reply":"Propongo \\"Pago\\"","actions":[{"action":"create_cl')
+    assert result["reply"].startswith('Propongo "Pago"') and result["actions"] == []
+    with pytest.raises(llm.LLMError): llm.cut_reply('{"intent":"ed')
+    long = "Una frase completa. " + "x" * local_prompt.REPLY_CHARS
+    assert local_prompt.tidy_reply(long) == "Una frase completa." and local_prompt.tidy_reply("Corta") == "Corta"
+
+
+def test_warm_up_prepares_every_slot_of_both_models_and_retries(monkeypatch):
+    monkeypatch.setattr(llm.settings, "OLLAMA_PARALLEL", 3)
+    fake = FakeOllama(reply="hola"); local(fake).warm_up("Eres IA")
+    assert len(fake.requests) == 3 and all(body["messages"][0]["content"] == "Eres IA" for _, _, body, _ in fake.requests)
+    from app.assistant import team_model
+    tries = []
+    def flaky(self, system):
+        tries.append(self.provider)
+        if len(tries) == 1: raise ConnectionRefusedError()
+    monkeypatch.setattr(llm.OllamaLLM, "warm_up", flaky); monkeypatch.setattr(team_model.TeamModelLLM, "warm_up", flaky)
+    assert llm.warm_up(attempts=3, wait=0) and tries == ["local", "equipo", "local"], "only what failed is tried again"
+    monkeypatch.setattr(llm.OllamaLLM, "warm_up", lambda self, system: (_ for _ in ()).throw(TimeoutError()))
+    assert llm.warm_up(attempts=2, wait=0) is False
