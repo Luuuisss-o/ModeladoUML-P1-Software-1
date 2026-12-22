@@ -10,7 +10,7 @@ Action = Literal[
 ]
 
 _MULTIPLICITY = re.compile(r"^(\d+|\*)(\.\.(\d+|\*))?$")
-_MULTIPLICITY_WORDS = {"n": "*", "m": "*", "many": "*", "muchos": "*", "varios": "*", "0..n": "0..*", "1..n": "1..*", "0..m": "0..*", "1..m": "1..*", "uno": "1"}
+_MULTIPLICITY_WORDS = {"n": "*", "m": "*", "many": "*", "muchos": "*", "varios": "*", "muchas": "*", "varias": "*", "una": "1", "0..n": "0..*", "1..n": "1..*", "0..m": "0..*", "1..m": "1..*", "uno": "1"}
 
 
 def normalize_multiplicity(value):
@@ -25,6 +25,16 @@ def normalize_multiplicity(value):
     if low == "*" and high is not None: raise ValueError(f"Multiplicidad inválida: {value}")
     if high is not None and high != "*" and int(low) > int(high): raise ValueError(f"Multiplicidad inválida: {value}")
     return text
+
+def default_multiplicities(relation_type, source, target):
+    """Every association, aggregation and composition carries both multiplicities (source end, target end); inheritance and dependency have none in UML.
+    What is missing gets the usual value: a part belongs to one whole, and an association is one-to-many from source to target."""
+    kind = str(relation_type or "").lower()
+    if kind not in ("association", "aggregation", "composition"): return None, None
+    usual = {"association": ("1", "0..*"), "aggregation": ("0..*", "1"), "composition": ("1..*", "1")}[kind]
+    if kind == "association" and source and source.endswith("*") and not target: return source, "1"
+    return source or usual[0], target or usual[1]
+
 
 class AssistantCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -69,6 +79,8 @@ class AssistantCommand(BaseModel):
             raise ValueError("La acción update_relation necesita un tipo o una multiplicidad nueva.")
         for field in ("source_multiplicity", "target_multiplicity"):
             setattr(self, field, normalize_multiplicity(getattr(self, field)))
+        if self.action == "create_relation":
+            self.source_multiplicity, self.target_multiplicity = default_multiplicities(self.relation_type, self.source_multiplicity, self.target_multiplicity)
         return self
 
 class ParseRequest(BaseModel):

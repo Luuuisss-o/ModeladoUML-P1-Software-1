@@ -37,7 +37,7 @@ Backend image is `python:3.12-slim` with `docker-cli`; Frontend dev/build is `no
 
 ## Env variables (names only; template is `.env.example`)
 - Required by compose: `JWT_SECRET`. Mongo connection/database values are `MONGODB_URL` and `MONGODB_DATABASE`; Compose supplies the internal service URL and a safe database default. `.env.example` ships placeholders only; real values go in the git-ignored `.env`.
-- General: `COMPOSE_PROJECT_NAME` (prefixes containers, volumes, network; changing it orphans existing volumes), `CORS_ORIGINS`, `SEED_DEMO`, `GEMINI_API_KEY` (optional, empty by default), `OLLAMA_URL` / `OLLAMA_MODEL` / `OLLAMA_PORT` (local AI), `DEPLOY_CREDENTIAL_SECRET` (optional, falls back to `JWT_SECRET`).
+- General: `COMPOSE_PROJECT_NAME` (prefixes containers, volumes, network; changing it orphans existing volumes), `CORS_ORIGINS`, `SEED_DEMO`, `GEMINI_API_KEY` (optional, empty by default), `OLLAMA_URL` / `OLLAMA_MODEL` / `OLLAMA_PORT` / `OLLAMA_PARALLEL` (local AI), `DEPLOY_CREDENTIAL_SECRET` (optional, falls back to `JWT_SECRET`).
 - Ports: `FRONTEND_PORT` (8080), `PRODUCTION_FRONTEND_PORT` (8081), `BACKEND_PORT` (8000), `DEPLOY_GATEWAY_PORT` (80), `DEPLOY_GATEWAY_HTTPS_PORT` (443).
 - Mode/domains: `APP_ENV` (`local`; `prod|production|vm` switch the gateway to TLS templates), `FRONTEND_DOMAIN`, `API_DOMAIN`, `CERTBOT_CERT_NAME`, `DEPLOY_PUBLIC_SCHEME`, `DEPLOY_PUBLIC_DOMAIN`. `CERTBOT_EMAIL` is used only by the manual certbot command in `docs/deployment.md`, not by compose. The VM block in `.env.example` is commented out; enable it together with `APP_ENV=prod`. See `docs/deployment.md`.
 - Keep real credentials and personal contact information out of `.env.example`; use placeholders only.

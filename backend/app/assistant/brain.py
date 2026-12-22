@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -13,9 +14,11 @@ from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
 from .gemini import COMMAND_SCHEMA, GeminiProvider, GeminiProviderError
-from .llm import LLMError, get_llm
+from .llm import LLMError, get_llm, ollama_slot
+from .local_prompt import LOCAL_SYSTEM, local_prompt, local_schema, tidy_reply
 from .parser import DESTRUCTIVE, parse as parse_rules
-from .schemas import AssistantCommand
+from .relation_reader import settle_relations
+from .schemas import AssistantCommand, default_multiplicities, normalize_multiplicity
 from sqlalchemy import or_
 from pymongo.errors import DuplicateKeyError
 
@@ -87,7 +90,8 @@ LOCAL_HINTS = (
     "describirlo solo en 'reply' NO aplica nada. Si es una pregunta, un análisis o una explicación, 'actions' va vacío aunque recomiendes cambios. Ejemplos: "
     "pedido 'agregá a Cliente el atributo telefono' -> {\"intent\":\"edit\",\"reply\":\"Propongo agregar telefono: string a Cliente.\",\"actions\":[{\"action\":\"add_attribute\",\"class_name\":\"Cliente\",\"attribute_name\":\"telefono\",\"attribute_type\":\"string\"}],\"endpoints\":[]}; "
     "pedido 'creá la clase Pago' -> {\"intent\":\"edit\",\"reply\":\"Propongo crear la clase Pago.\",\"actions\":[{\"action\":\"create_class\",\"class_name\":\"Pago\"}],\"endpoints\":[]}; "
-    "pedido 'Venta tiene muchos DetalleVenta' -> {\"intent\":\"edit\",\"reply\":\"Propongo una composición: DetalleVenta es parte de Venta.\",\"actions\":[{\"action\":\"create_relation\",\"source_class_name\":\"DetalleVenta\",\"target_class_name\":\"Venta\",\"relation_type\":\"composition\",\"cada_origen_tiene\":\"1\",\"cada_destino_tiene\":\"1..*\"}],\"endpoints\":[]}; "
+    "pedido 'DetalleVenta es parte de Venta' -> {\"intent\":\"edit\",\"reply\":\"Propongo una composición: DetalleVenta es parte de Venta.\",\"actions\":[{\"action\":\"create_relation\",\"source_class_name\":\"DetalleVenta\",\"target_class_name\":\"Venta\",\"relation_type\":\"composition\",\"cada_origen_tiene\":\"1\",\"cada_destino_tiene\":\"1..*\"}],\"endpoints\":[]}; "
+    "pedido 'un Medico atiende muchas Citas, relacionalos' -> {\"intent\":\"edit\",\"reply\":\"Propongo una asociación: un Medico atiende muchas Citas y cada Cita es de un Medico.\",\"actions\":[{\"action\":\"create_relation\",\"source_class_name\":\"Medico\",\"target_class_name\":\"Cita\",\"relation_type\":\"association\",\"cada_origen_tiene\":\"0..*\",\"cada_destino_tiene\":\"1\"}],\"endpoints\":[]}; "
     "pedido 'un Cliente tiene muchas Ventas, corregí la cardinalidad' -> {\"intent\":\"edit\",\"reply\":\"Propongo corregir la relación: cada Venta es de un Cliente y un Cliente tiene muchas Ventas.\",\"actions\":[{\"action\":\"update_relation\",\"source_class_name\":\"Cliente\",\"target_class_name\":\"Venta\",\"cada_origen_tiene\":\"0..*\",\"cada_destino_tiene\":\"1\"}],\"endpoints\":[]}; "
     "pedido 'agregá a Venta el método calcularTotal que devuelve decimal' -> {\"intent\":\"edit\",\"reply\":\"Propongo agregar calcularTotal(): decimal a Venta.\",\"actions\":[{\"action\":\"add_method\",\"class_name\":\"Venta\",\"method_name\":\"calcularTotal\",\"return_type\":\"decimal\"}],\"endpoints\":[]}; "
     "pedido 'qué le falta a Venta?' -> {\"intent\":\"review\",\"reply\":\"A Venta le falta un identificador y la fecha; te recomiendo agregarlos con @ia.\",\"actions\":[],\"endpoints\":[]}. "
@@ -177,10 +181,17 @@ def diagram_findings(classes, relations):
     return found[:12]
 
 
+def _without_waiting(rows, trigger_id):
+    """The chat without the requests to the AI still being answered: members are served at the same time and a model would mix them up."""
+    answered = {m.get("reply_to_id") for m in rows if m.get("author_kind") == "ai"}
+    return [m for m in rows if m.get("id") == trigger_id or m.get("author_kind") == "ai" or m.get("id") in answered or not is_invocation(m["content"])]
+
+
 def build_context(db, diagram, trigger, requester):
     if isinstance(db, MongoStore):
         classes, relations = _mongo_snapshots(diagram)
         chats = list(db.chat_messages.find({"diagram_id": diagram["id"], "channel": trigger["channel"], "created_at": {"$lte": trigger["created_at"]}}).sort([("created_at", -1), ("id", -1)]).limit(CHAT_CONTEXT))
+        chats = _without_waiting(chats, trigger.get("id"))
         activities = list(db.activity.find({"diagram_id": diagram["id"]}).sort([("created_at", -1), ("id", -1)]).limit(ACTIVITY_CONTEXT))
         context = {
             "chat": trigger["channel"], "diagrama": diagram["title"],
@@ -433,6 +444,10 @@ async def propose_actions(db, requester, diagram, payloads, channel):
                     raw["action"] = "update_relation"  # the pair already had a relation: the proposal corrects it
                 for key in ("source_multiplicity", "target_multiplicity"):
                     if getattr(command, key) is not None: raw[key] = getattr(command, key)
+            elif raw.get("action") == "create_relation":  # not validated yet, but the team must see the multiplicities it is accepting
+                for natural, stored in (("cada_origen_tiene", "target_multiplicity"), ("cada_destino_tiene", "source_multiplicity")):
+                    raw[stored] = normalize_multiplicity(raw.pop(natural, None) or raw.get(stored))
+                raw["source_multiplicity"], raw["target_multiplicity"] = default_multiplicities(raw.get("relation_type"), raw["source_multiplicity"], raw["target_multiplicity"])
             if raw.get("action") == "create_class": planned.add(str(raw.get("class_name") or "").strip().casefold())
             accepted.append(raw); done.append(proposal_text(raw))
         except (GeminiProviderError, HTTPException, ValueError, AttributeError, KeyError):
@@ -546,7 +561,8 @@ async def handle_turn(session_factory, diagram_id, trigger_id, requester_id, rea
         await main.publish(diagram_id, "ai.done", {"message_id": posted["id"], "trigger_id": str(trigger_id), "channel": channel, "applied": applied, "changed_class_ids": touched["classes"], "changed_relation_ids": touched["relations"]})
 
 
-async def _answer(db, requester, diagram, trigger, may_edit, read_only=False, meta=None):
+async def _answer(db, requester, diagram, trigger, may_edit, read_only=False, meta=None, writing=None):
+    """`writing`: lock held only while the changes are stored, so several members can wait for the model at the same time."""
     trigger_content = trigger.get("content") if isinstance(trigger, dict) else trigger.content
     trigger_channel = trigger.get("channel", "diseno") if isinstance(trigger, dict) else trigger.channel
     request = strip_mention(trigger_content)
@@ -559,18 +575,25 @@ async def _answer(db, requester, diagram, trigger, may_edit, read_only=False, me
         # The fine-tuned model only works with the prompt and memory it was trained on (team_model.py), not with build_prompt.
         try:
             team_context, history = _team_memory(db, diagram, trigger, requester) if isinstance(db, MongoStore) else ([], [])
-            result = await asyncio.to_thread(llm.answer, diagram if isinstance(diagram, dict) else {}, requester_name, request, may_edit, team_context, history)
+            async with ollama_slot(): result = await asyncio.to_thread(llm.answer, diagram if isinstance(diagram, dict) else {}, requester_name, request, may_edit, team_context, history)
             notes = result.pop("notes", [])
         except LLMError: result = None
+    elif llm and getattr(llm, "provider", None) == "local":
+        try:
+            async with ollama_slot():
+                prompt = local_prompt(build_context(db, diagram, trigger, requester), requester_name, request, may_edit)
+                result = await asyncio.to_thread(llm.generate, LOCAL_SYSTEM + LOCAL_HINTS, prompt, local_schema(trigger_channel, may_edit))
+            result["reply"] = tidy_reply(result.get("reply"))
+        except LLMError: result = None
     elif llm:
-        hints = LOCAL_HINTS if getattr(llm, "provider", None) == "local" else ""
-        try: result = await asyncio.to_thread(llm.generate, f"{SYSTEM} {CHANNEL_FOCUS.get(trigger_channel, CHANNEL_FOCUS['diseno'])}{hints}", build_prompt(build_context(db, diagram, trigger, requester), requester, request, may_edit), BRAIN_SCHEMA)
+        try: result = await asyncio.to_thread(llm.generate, f"{SYSTEM} {CHANNEL_FOCUS.get(trigger_channel, CHANNEL_FOCUS['diseno'])}", build_prompt(build_context(db, diagram, trigger, requester), requester, request, may_edit), BRAIN_SCHEMA)
         except LLMError: result = None
     if meta is not None: meta["model"] = getattr(llm, "label", None) if result is not None else None
     if result is not None:
         actions = result.get("actions") if isinstance(result.get("actions"), list) else []
         endpoints = result.get("endpoints") if isinstance(result.get("endpoints"), list) else []
         reply = str(result.get("reply") or "")
+        if getattr(llm, "provider", None) in ("local", "equipo"): actions, reply = settle_relations(actions, request, reply, [c["name"] for c in diagram.get("classes", [])] if isinstance(diagram, dict) else ())
     else:  # model unavailable: the rule-based parser still understands simple Spanish commands
         reply = f"{requester_name}, no pude usar {'la IA local (revisá que el servidor Ollama esté corriendo y tenga el modelo)' if provider == 'local' else 'el modelo propio del equipo (revisá que esté importado en Ollama)' if provider == 'equipo' else 'el modelo de IA'}"
         endpoints = []
@@ -587,6 +610,11 @@ async def _answer(db, requester, diagram, trigger, may_edit, read_only=False, me
     if (actions or endpoints) and not may_edit:
         why = "esta aplicación es solo de consulta" if read_only else "este chat es de consulta: los cambios se piden en el chat Diseño o Desarrollo" if trigger_channel not in EDIT_CHANNELS else "la IA no puede editar este diagrama" if not ai_can_edit else "tu acceso es de solo lectura"
         return compose_reply(reply, [], [f"No cambié el diagrama porque {why}"]), 0, {"classes": [], "relations": []}
+    async with writing or nullcontext():
+        return await _store_changes(db, requester, diagram, actions, endpoints, reply, notes, trigger_channel)
+
+
+async def _store_changes(db, requester, diagram, actions, endpoints, reply, notes, trigger_channel):
     title = "Hecho"
     if actions and isinstance(db, MongoStore) and diagram.get("ai_requires_approval", True):
         done, skipped = await propose_actions(db, requester, diagram, actions, trigger_channel)
@@ -612,7 +640,7 @@ def _team_memory(store, diagram, trigger, requester):
     requester's own previous questions to the AI with their answers (so 'agregale otro atributo' refers to THEIR thread)."""
     trigger_id, channel = trigger.get("id"), trigger.get("channel", "diseno")
     rows = [m for m in store.chat_messages.find({"diagram_id": diagram["id"], "channel": channel}, {"_id": False}).sort([("created_at", -1)]).limit(40) if m.get("id") != trigger_id]
-    rows.reverse()
+    rows = _without_waiting(rows, trigger_id); rows.reverse()
     names, by_id = {}, {m["id"]: m for m in rows}
     def author(message):
         uid = message.get("author_user_id")
@@ -663,35 +691,35 @@ def _after(created_at):
 
 
 async def _handle_mongo_turn(store, diagram_id, trigger_id, requester_id, read_only=False):
+    """Answer one invocation. Several members are answered at the same time; only storing the changes of a diagram is one at a time."""
     from .. import main
     from ..mongo_routes import _chat_json
-    async with _locks.setdefault(str(diagram_id), asyncio.Lock()):
-        did, mid, uid = str(diagram_id), str(trigger_id), int(requester_id)
-        trigger = store.chat_messages.find_one({"id": mid, "diagram_id": did})
-        requester = store.user_by_id(uid, active=True)
-        diagram = store.diagram_by_id(did)
-        if not (trigger and requester and diagram): return
-        try: access(store, requester, did)
-        except HTTPException: return
-        channel = trigger.get("channel") if trigger.get("channel") in CHANNELS else "diseno"
-        await main.publish(did, "ai.thinking", {"requester": requester["name"], "message_id": mid, "channel": channel})
-        applied, touched, meta = 0, {"classes": [], "relations": []}, {}
-        try:
-            if not diagram.get("ai_enabled", True):
-                text = f"{requester['name']}, la IA está desactivada en este diagrama."
-            else:
-                try: can_edit(store, requester, did); may_edit = bool(diagram.get("ai_can_edit", True)) and not read_only and channel in EDIT_CHANNELS
-                except HTTPException: may_edit = False
-                text, applied, touched = await _answer(store, requester, diagram, trigger, may_edit, read_only, meta)
-        except Exception as exc:
-            logger.warning("ai_turn_failed exception_class=%s", type(exc).__name__)
-            text = f"{requester['name']}, algo falló al procesar tu pedido. Probá de nuevo."
-        posted_message = {"id": str(uuid.uuid4()), "diagram_id": did, "author_user_id": None, "author_kind": "ai",
-                          "content": text[:MAX_REPLY], "reply_to_id": mid, "channel": channel, "created_at": _after(trigger.get("created_at")),
-                          "ai_model": meta.get("model")}  # which model wrote it (None: the rule-based parser answered)
-        store.chat_messages.insert_one(posted_message)
-        store.record_activity(did, None, "ai.responded", "chat", posted_message["id"], f"IA respondió a {requester['name']}", "ai")
-        posted = _chat_json(store, posted_message)
-        await main.publish(did, "chat.message", {"message": posted})
-        await main.publish(did, "ai.done", {"message_id": posted["id"], "trigger_id": mid, "channel": channel,
-                          "applied": applied, "changed_class_ids": touched["classes"], "changed_relation_ids": touched["relations"]})
+    did, mid, uid = str(diagram_id), str(trigger_id), int(requester_id)
+    trigger = store.chat_messages.find_one({"id": mid, "diagram_id": did})
+    requester = store.user_by_id(uid, active=True)
+    diagram = store.diagram_by_id(did)
+    if not (trigger and requester and diagram): return
+    try: access(store, requester, did)
+    except HTTPException: return
+    channel = trigger.get("channel") if trigger.get("channel") in CHANNELS else "diseno"
+    await main.publish(did, "ai.thinking", {"requester": requester["name"], "message_id": mid, "channel": channel})
+    applied, touched, meta = 0, {"classes": [], "relations": []}, {}
+    try:
+        if not diagram.get("ai_enabled", True):
+            text = f"{requester['name']}, la IA está desactivada en este diagrama."
+        else:
+            try: can_edit(store, requester, did); may_edit = bool(diagram.get("ai_can_edit", True)) and not read_only and channel in EDIT_CHANNELS
+            except HTTPException: may_edit = False
+            text, applied, touched = await _answer(store, requester, diagram, trigger, may_edit, read_only, meta, _locks.setdefault(did, asyncio.Lock()))
+    except Exception as exc:
+        logger.warning("ai_turn_failed exception_class=%s", type(exc).__name__)
+        text = f"{requester['name']}, algo falló al procesar tu pedido. Probá de nuevo."
+    posted_message = {"id": str(uuid.uuid4()), "diagram_id": did, "author_user_id": None, "author_kind": "ai",
+                      "content": text[:MAX_REPLY], "reply_to_id": mid, "channel": channel, "created_at": _after(trigger.get("created_at")),
+                      "ai_model": meta.get("model")}  # which model wrote it (None: the rule-based parser answered)
+    store.chat_messages.insert_one(posted_message)
+    store.record_activity(did, None, "ai.responded", "chat", posted_message["id"], f"IA respondió a {requester['name']}", "ai")
+    posted = _chat_json(store, posted_message)
+    await main.publish(did, "chat.message", {"message": posted})
+    await main.publish(did, "ai.done", {"message_id": posted["id"], "trigger_id": mid, "channel": channel,
+                      "applied": applied, "changed_class_ids": touched["classes"], "changed_relation_ids": touched["relations"]})
